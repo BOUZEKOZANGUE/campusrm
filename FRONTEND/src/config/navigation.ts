@@ -1,0 +1,123 @@
+import type { IconName } from '@/components/ui/Icon';
+import type { Role } from '@/types/api';
+import { ROLE_HOME } from '@/constants/roles';
+
+export interface NavItem {
+  label: string;
+  to: string;
+  icon: IconName;
+  /** Key into the BadgeCounts object — if count > 0, a red badge is shown. */
+  badgeKey?: string;
+}
+
+/** Role-filtered sidebar navigation. Each role sees its dashboard plus the modules it can use. */
+export const NAV_CONFIG: Record<Role, NavItem[]> = {
+  STUDENT: [
+    { label: 'Dashboard', to: ROLE_HOME.STUDENT, icon: 'home' },
+    { label: 'Academics', to: '/academics', icon: 'clipboard' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'My Lab Bookings', to: '/labs/bookings/me', icon: 'clipboard' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'My Equipment Requests', to: '/equipment/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  FACULTY: [
+    { label: 'Dashboard', to: ROLE_HOME.FACULTY, icon: 'home' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'My Lab Bookings', to: '/labs/bookings/me', icon: 'clipboard' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'My Equipment Requests', to: '/equipment/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+    { label: 'Academics', to: '/academics', icon: 'clipboard' },
+    { label: 'Attendance Report', to: '/academics/attendance-report', icon: 'chart' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  STAFF: [
+    { label: 'Dashboard', to: ROLE_HOME.STAFF, icon: 'home' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'My Lab Bookings', to: '/labs/bookings/me', icon: 'clipboard' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'My Equipment Requests', to: '/equipment/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  ADMIN: [
+    { label: 'Dashboard',  to: ROLE_HOME.ADMIN,    icon: 'home' },
+    { label: 'Users',      to: '/admin/users',      icon: 'users',     badgeKey: 'pendingUsers' },
+    { label: 'Registry',   to: '/admin/registry',   icon: 'shield' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'Lab Approvals', to: '/labs/approvals', icon: 'clipboard', badgeKey: 'pendingLabBookings' },
+    { label: 'Lab Utilisation', to: '/labs/reports', icon: 'chart' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'Equipment Approvals', to: '/equipment/approvals', icon: 'clipboard', badgeKey: 'pendingEquipmentRequests' },
+    { label: 'Equipment Checkout', to: '/equipment/checkout', icon: 'cpu' },
+    { label: 'Equipment Usage Report', to: '/equipment/reports/usage', icon: 'chart' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'Manage Books', to: '/library/manage', icon: 'book' },
+    { label: 'Academics', to: '/academics', icon: 'clipboard' },
+    { label: 'Attendance Report', to: '/academics/attendance-report', icon: 'chart' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+    { label: 'Bus Fleet', to: '/bus/fleet', icon: 'bus' },
+    { label: 'Bus Routes', to: '/bus/routes', icon: 'clipboard' },
+    { label: 'Bus Trips', to: '/bus/trips', icon: 'chart' },
+    { label: 'Bus Occupancy Report', to: '/bus/reports/occupancy', icon: 'chart' },
+    { label: 'Audit Log', to: '/admin/audit-log', icon: 'shield' },
+    { label: 'Reports', to: '/reports', icon: 'chart' },
+  ],
+  LIBRARIAN: [
+    { label: 'Dashboard', to: ROLE_HOME.LIBRARIAN, icon: 'home' },
+    { label: 'Catalogue', to: '/library', icon: 'book' },
+    { label: 'Manage Books', to: '/library/manage', icon: 'book' },
+    { label: 'Circulation Report', to: '/library/reports', icon: 'chart' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  LAB_MANAGER: [
+    { label: 'Dashboard', to: ROLE_HOME.LAB_MANAGER, icon: 'home' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'Lab Approvals', to: '/labs/approvals', icon: 'clipboard', badgeKey: 'pendingLabBookings' },
+    { label: 'Lab Utilisation', to: '/labs/reports', icon: 'chart' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'My Equipment Requests', to: '/equipment/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  EQUIPMENT_MANAGER: [
+    { label: 'Dashboard', to: ROLE_HOME.EQUIPMENT_MANAGER, icon: 'home' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'Equipment Approvals', to: '/equipment/approvals', icon: 'clipboard', badgeKey: 'pendingEquipmentRequests' },
+    { label: 'Equipment Checkout', to: '/equipment/checkout', icon: 'cpu' },
+    { label: 'Equipment Usage Report', to: '/equipment/reports/usage', icon: 'chart' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'My Lab Bookings', to: '/labs/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+  ],
+  BUS_MANAGER: [
+    { label: 'Dashboard', to: ROLE_HOME.BUS_MANAGER, icon: 'home' },
+    { label: 'Bus Availability', to: '/bus', icon: 'bus' },
+    { label: 'My Bus Bookings', to: '/bus/bookings/me', icon: 'clipboard' },
+    { label: 'Bus Fleet', to: '/bus/fleet', icon: 'bus' },
+    { label: 'Bus Routes', to: '/bus/routes', icon: 'clipboard' },
+    { label: 'Bus Trips', to: '/bus/trips', icon: 'chart' },
+    { label: 'Bus Occupancy Report', to: '/bus/reports/occupancy', icon: 'chart' },
+    { label: 'Labs & Rooms', to: '/labs', icon: 'beaker' },
+    { label: 'My Lab Bookings', to: '/labs/bookings/me', icon: 'clipboard' },
+    { label: 'Equipment', to: '/equipment', icon: 'cpu' },
+    { label: 'My Equipment Requests', to: '/equipment/bookings/me', icon: 'clipboard' },
+    { label: 'Library', to: '/library', icon: 'book' },
+    { label: 'My Books', to: '/library/my-books', icon: 'clipboard' },
+  ],
+};

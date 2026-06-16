@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+FRONTEND/node_modules/
+
+# Build output
+dist/
+FRONTEND/dist/
+
+# Environment variables — NEVER commit (contains your MongoDB password)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
