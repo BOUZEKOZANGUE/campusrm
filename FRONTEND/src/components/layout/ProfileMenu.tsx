@@ -22,7 +22,7 @@ export function ProfileMenu() {
       // Discard the session client-side regardless of the backend response.
     } finally {
       logout();
-      navigate('/login', { replace: true });
+      navigate('/', { replace: true });
     }
   };
 

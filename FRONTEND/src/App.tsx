@@ -1,10 +1,8 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { AuthLayout } from '@/layouts/AuthLayout';
 import { AppShell } from '@/layouts/AppShell';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { RoleRoute } from '@/routes/RoleRoute';
-import { LoginPage } from '@/pages/auth/LoginPage';
-import { RegisterPage } from '@/pages/auth/RegisterPage';
+import { LandingPage } from '@/pages/marketing/LandingPage';
 import { ChangePasswordPage } from '@/pages/account/ChangePasswordPage';
 import { NotFoundPage } from '@/pages/errors/NotFoundPage';
 import { ForbiddenPage } from '@/pages/errors/ForbiddenPage';
@@ -22,6 +20,8 @@ import { ReportsPage } from '@/pages/admin/ReportsPage';
 import { CataloguePage } from '@/pages/library/CataloguePage';
 import { BookDetailPage } from '@/pages/library/BookDetailPage';
 import { MyBooksPage } from '@/pages/library/MyBooksPage';
+import { MyBookRequestsPage } from '@/pages/library/MyBookRequestsPage';
+import { LibraryApprovalsPage } from '@/pages/library/LibraryApprovalsPage';
 import { ManageBooksPage } from '@/pages/library/ManageBooksPage';
 import { CirculationReportPage } from '@/pages/library/CirculationReportPage';
 import { LabsListPage } from '@/pages/labs/LabsListPage';
@@ -44,6 +44,8 @@ import { BusFleetPage } from '@/pages/bus/BusFleetPage';
 import { BusRoutesPage } from '@/pages/bus/BusRoutesPage';
 import { BusTripsPage } from '@/pages/bus/BusTripsPage';
 import { BusOccupancyReportPage } from '@/pages/bus/BusOccupancyReportPage';
+import { BusTripRequestPage } from '@/pages/bus/BusTripRequestPage';
+import { BusTripRequestsManagePage } from '@/pages/bus/BusTripRequestsManagePage';
 import { useAuthStore } from '@/store/auth';
 import { ROLE_HOME } from '@/constants/roles';
 
@@ -54,7 +56,7 @@ function HomeRedirect() {
   if (isAuthenticated && role) {
     return <Navigate to={ROLE_HOME[role]} replace />;
   }
-  return <Navigate to="/login" replace />;
+  return <LandingPage />;
 }
 
 export default function App() {
@@ -62,11 +64,11 @@ export default function App() {
     <Routes>
       <Route path="/" element={<HomeRedirect />} />
       <Route path="/403" element={<ForbiddenPage />} />
-
-      <Route element={<AuthLayout />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-      </Route>
+      {/* /login and /register no longer exist as standalone pages — sign in/register
+          happens via a modal on the landing page. These just route any old links/bookmarks
+          back there with the right tab pre-opened. */}
+      <Route path="/login" element={<Navigate to="/" state={{ openAuth: 'login' }} replace />} />
+      <Route path="/register" element={<Navigate to="/" state={{ openAuth: 'register' }} replace />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
@@ -97,12 +99,15 @@ export default function App() {
           <Route element={<RoleRoute allow={['BUS_MANAGER']} />}>
             <Route path="/dashboard/bus-manager" element={<BusManagerDashboard />} />
           </Route>
-
           <Route path="/library" element={<CataloguePage />} />
           <Route path="/library/my-books" element={<MyBooksPage />} />
+          <Route path="/library/requests/me" element={<MyBookRequestsPage />} />
           <Route element={<RoleRoute allow={['LIBRARIAN', 'ADMIN']} />}>
-            <Route path="/library/manage" element={<ManageBooksPage />} />
+            <Route path="/library/approvals" element={<LibraryApprovalsPage />} />
             <Route path="/library/reports" element={<CirculationReportPage />} />
+          </Route>
+          <Route element={<RoleRoute allow={['LIBRARIAN']} />}>
+            <Route path="/library/manage" element={<ManageBooksPage />} />
           </Route>
           <Route path="/library/:id" element={<BookDetailPage />} />
 
@@ -129,13 +134,21 @@ export default function App() {
           </Route>
           <Route path="/academics/subjects/:id" element={<SubjectDetailPage />} />
 
-          <Route path="/bus" element={<BusAvailabilityPage />} />
-          <Route path="/bus/bookings/me" element={<MyBusBookingsPage />} />
+          <Route element={<RoleRoute allow={['FACULTY', 'BUS_MANAGER']} />}>
+            <Route path="/bus" element={<BusAvailabilityPage />} />
+            <Route path="/bus/bookings/me" element={<MyBusBookingsPage />} />
+          </Route>
+          <Route element={<RoleRoute allow={['FACULTY']} />}>
+            <Route path="/bus/requests" element={<BusTripRequestPage />} />
+          </Route>
           <Route element={<RoleRoute allow={['BUS_MANAGER', 'ADMIN']} />}>
             <Route path="/bus/fleet" element={<BusFleetPage />} />
             <Route path="/bus/routes" element={<BusRoutesPage />} />
             <Route path="/bus/trips" element={<BusTripsPage />} />
             <Route path="/bus/reports/occupancy" element={<BusOccupancyReportPage />} />
+          </Route>
+          <Route element={<RoleRoute allow={['BUS_MANAGER']} />}>
+            <Route path="/bus/requests/manage" element={<BusTripRequestsManagePage />} />
           </Route>
         </Route>
       </Route>

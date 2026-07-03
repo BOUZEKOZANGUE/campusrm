@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getAttendanceReport, getSubjects, type AttendanceReportRow } from '@/api/logbook';
-import { fetchCsv } from '@/utils/csv';
+import { fetchCsv, fetchPdf } from '@/utils/csv';
 import { Badge, Button, EmptyState, ErrorState, Select, Spinner, StatCard, Table, type Column, type SelectOption } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { useAuthStore } from '@/store/auth';
@@ -11,7 +11,8 @@ export function AttendanceReportPage() {
   const role = useAuthStore((state) => state.user?.role);
   const [subjectId, setSubjectId] = useState('');
   const [generated, setGenerated] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const subjectsQuery = useQuery({ queryKey: ['logbook', 'subjects'], queryFn: getSubjects });
   const subjects = subjectsQuery.data?.data ?? [];
@@ -39,13 +40,28 @@ export function AttendanceReportPage() {
       toast.error('Select a subject.');
       return;
     }
-    setIsExporting(true);
+    setIsExportingCsv(true);
     try {
-      await fetchCsv('/logbook/attendance/report', { subjectId: subjectId || undefined, format: 'csv' });
+      await fetchCsv('/logbook/attendance/report', { subjectId: subjectId || undefined });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
     } finally {
-      setIsExporting(false);
+      setIsExportingCsv(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (role === 'FACULTY' && !subjectId) {
+      toast.error('Select a subject.');
+      return;
+    }
+    setIsExportingPdf(true);
+    try {
+      await fetchPdf('/logbook/attendance/report', { subjectId: subjectId || undefined });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
+    } finally {
+      setIsExportingPdf(false);
     }
   }
 
@@ -96,8 +112,11 @@ export function AttendanceReportPage() {
         <Button type="submit" isLoading={reportQuery.isFetching}>
           Generate Report
         </Button>
-        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExporting}>
+        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExportingCsv}>
           Export CSV
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => void handleExportPdf()} isLoading={isExportingPdf}>
+          Export PDF
         </Button>
       </form>
 

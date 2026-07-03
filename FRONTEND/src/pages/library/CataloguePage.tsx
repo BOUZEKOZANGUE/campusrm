@@ -67,9 +67,11 @@ export function CataloguePage() {
         </div>
         {hasRole('LIBRARIAN', 'ADMIN') && (
           <div className="flex gap-2">
-            <Link to="/library/manage">
-              <Button variant="secondary">Manage Catalogue</Button>
-            </Link>
+            {hasRole('LIBRARIAN') && (
+              <Link to="/library/manage">
+                <Button variant="secondary">Manage Catalogue</Button>
+              </Link>
+            )}
             <Link to="/library/reports">
               <Button variant="secondary">Circulation Report</Button>
             </Link>

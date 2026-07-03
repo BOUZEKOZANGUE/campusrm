@@ -18,7 +18,8 @@ const {
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
-const { toCSV } = require('../../utils/csv');
+const { sendCsv } = require('../../utils/csv');
+const { streamTablePdf } = require('../../utils/pdf');
 
 /* ── Inventory & real-time availability (UC-25, IT-01) ───────────────────── */
 
@@ -55,7 +56,7 @@ async function requestEquipmentCheckout(req, res, next) {
       req.ip
     );
 
-    notifyResourceManager(booking);
+    await notifyResourceManager(booking);
 
     return sendSuccess(res, booking, 'Checkout request submitted and pending approval', 201);
   } catch (err) {
@@ -203,26 +204,34 @@ async function getUsageStats(req, res, next) {
     if (!from || !to) {
       return sendError(res, 'from and to query parameters are required', 400);
     }
-    if (!['json', 'csv'].includes(format)) {
-      return sendError(res, 'format must be one of: json, csv', 400);
+    if (!['json', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: json, csv, pdf', 400);
     }
 
     const report = await getUsageReport(from, to);
 
-    if (format === 'csv') {
-      const csv = toCSV(report.equipment, [
-        { label: 'Equipment ID', value: (e) => e.equipmentId },
-        { label: 'Name', value: (e) => e.name },
-        { label: 'Location', value: (e) => e.location || '' },
-        { label: 'Total Checkouts', value: (e) => e.totalCheckouts },
-        { label: 'Avg Duration (hrs)', value: (e) => e.avgDurationHours },
-        { label: 'Overdue Count', value: (e) => e.overdueCount },
-        { label: 'Overdue Rate %', value: (e) => e.overdueRate },
-      ]);
+    const columns = [
+      { label: 'Equipment ID', value: (e) => e.equipmentId },
+      { label: 'Name', value: (e) => e.name },
+      { label: 'Location', value: (e) => e.location || '' },
+      { label: 'Total Checkouts', value: (e) => e.totalCheckouts },
+      { label: 'Avg Duration (hrs)', value: (e) => e.avgDurationHours },
+      { label: 'Overdue Count', value: (e) => e.overdueCount },
+      { label: 'Overdue Rate %', value: (e) => e.overdueRate },
+    ];
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="equipment-usage-${from}-to-${to}.csv"`);
-      return res.status(200).send(csv);
+    if (format === 'csv') {
+      return sendCsv(res, `equipment-usage-${from}-to-${to}.csv`, report.equipment, columns);
+    }
+
+    if (format === 'pdf') {
+      return streamTablePdf(res, {
+        title: 'Equipment Usage Report',
+        subtitle: `Period: ${from} to ${to}`,
+        filename: `equipment-usage-${from}-to-${to}.pdf`,
+        columns,
+        rows: report.equipment,
+      });
     }
 
     return sendSuccess(res, report, 'Equipment usage report generated');

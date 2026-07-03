@@ -13,7 +13,8 @@ const {
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
-const { toCSV } = require('../../utils/csv');
+const { sendCsv } = require('../../utils/csv');
+const { streamTablePdf } = require('../../utils/pdf');
 
 /* ── Schedule viewing (GEN-06 / UC-34) ───────────────────────────────────── */
 
@@ -51,7 +52,7 @@ async function bookLab(req, res, next) {
       req.ip
     );
 
-    notifyResourceManager(booking);
+    await notifyResourceManager(booking);
 
     return sendSuccess(res, booking, 'Booking request submitted and pending approval', 201);
   } catch (err) {
@@ -123,26 +124,34 @@ async function getUtilizationStats(req, res, next) {
     if (!from || !to) {
       return sendError(res, 'from and to query parameters are required', 400);
     }
-    if (!['json', 'csv'].includes(format)) {
-      return sendError(res, 'format must be one of: json, csv', 400);
+    if (!['json', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: json, csv, pdf', 400);
     }
 
     const report = await getUtilizationReport(from, to);
 
-    if (format === 'csv') {
-      const csv = toCSV(report.labs, [
-        { label: 'Lab ID', value: (l) => l.labId },
-        { label: 'Lab Name', value: (l) => l.name },
-        { label: 'Location', value: (l) => l.location || '' },
-        { label: 'Capacity', value: (l) => (l.capacity ?? '') },
-        { label: 'Booked Hours', value: (l) => l.bookedHours },
-        { label: 'Available Hours', value: (l) => l.availableHours },
-        { label: 'Utilization %', value: (l) => l.utilizationPercent },
-      ]);
+    const columns = [
+      { label: 'Lab ID', value: (l) => l.labId },
+      { label: 'Lab Name', value: (l) => l.name },
+      { label: 'Location', value: (l) => l.location || '' },
+      { label: 'Capacity', value: (l) => (l.capacity ?? '') },
+      { label: 'Booked Hours', value: (l) => l.bookedHours },
+      { label: 'Available Hours', value: (l) => l.availableHours },
+      { label: 'Utilization %', value: (l) => l.utilizationPercent },
+    ];
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="lab-utilization-${from}-to-${to}.csv"`);
-      return res.status(200).send(csv);
+    if (format === 'csv') {
+      return sendCsv(res, `lab-utilization-${from}-to-${to}.csv`, report.labs, columns);
+    }
+
+    if (format === 'pdf') {
+      return streamTablePdf(res, {
+        title: 'Lab Utilization Report',
+        subtitle: `Period: ${from} to ${to}`,
+        filename: `lab-utilization-${from}-to-${to}.pdf`,
+        columns,
+        rows: report.labs,
+      });
     }
 
     return sendSuccess(res, report, 'Lab utilization report generated');

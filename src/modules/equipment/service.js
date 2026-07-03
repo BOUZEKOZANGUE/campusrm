@@ -6,6 +6,7 @@ const Checkout = require('../../models/Checkout');
 const MaintenanceLog = require('../../models/MaintenanceLog');
 const User = require('../../models/User');
 const { findConflicts, suggestAlternatives } = require('../shared/conflictDetection');
+const { notify, notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const ACTIVE_BOOKING_STATUSES = ['PENDING', 'CONFIRMED'];
 const ACTIVE_CHECKOUT_STATUSES = ['ACTIVE', 'OVERDUE'];
@@ -88,12 +89,20 @@ async function getEquipmentDetail(equipmentId) {
 
 /* ── Checkout request & approval flow (UC-26, UC-29, IT-02) ──────────────── */
 
-/**
- * Stub for the resource-manager notification flow — replace with a real
- * email/push integration in a future iteration.
- */
-function notifyResourceManager(booking) {
-  console.log(`[Notify] Equipment booking ${booking._id} is pending approval for resource ${booking.resource}`);
+/** Notifies the equipment's manager (or every EQUIPMENT_MANAGER/ADMIN) that a request is pending approval. */
+async function notifyResourceManager(booking) {
+  const [resource, requester] = await Promise.all([
+    Resource.findById(booking.resource).select('name managedBy'),
+    User.findById(booking.createdBy).select('fullName'),
+  ]);
+
+  await notifyResourceManagerOrRole(resource, ['EQUIPMENT_MANAGER'], {
+    title: 'New equipment request',
+    message: `${requester?.fullName ?? 'A user'} requested "${resource?.name ?? 'an item'}" — pending your approval.`,
+    type: 'EQUIPMENT_BOOKING_PENDING',
+    entityType: 'Booking',
+    entityId: booking._id,
+  });
 }
 
 /**
@@ -300,14 +309,15 @@ async function getOverdueCheckouts() {
 
 /* ── Automated reminders (IT-03, IT-04) ──────────────────────────────────── */
 
-/**
- * Stub notifier for an upcoming due date — replace with a real
- * email/push integration in a future iteration.
- */
-function notifyUpcomingDue(checkout) {
-  console.log(
-    `[Notify] Checkout ${checkout._id} for resource ${checkout.resource} (user ${checkout.createdBy}) is due tomorrow`
-  );
+/** Notifies a borrower that their active checkout is due back tomorrow. */
+async function notifyUpcomingDue(checkout) {
+  await notify(checkout.createdBy._id ?? checkout.createdBy, {
+    title: 'Equipment due tomorrow',
+    message: `"${checkout.resource?.name ?? 'Your checked-out item'}" is due back tomorrow.`,
+    type: 'EQUIPMENT_DUE_SOON',
+    entityType: 'Checkout',
+    entityId: checkout._id,
+  });
 }
 
 /**
@@ -329,23 +339,35 @@ async function processEquipmentReminders() {
   const dueTomorrow = await Checkout.find({
     status: 'ACTIVE',
     dueTime: { $gte: tomorrowStart, $lte: tomorrowEnd },
-  });
-  dueTomorrow.forEach(notifyUpcomingDue);
+  }).populate('resource', 'name');
+  await Promise.all(dueTomorrow.map(notifyUpcomingDue));
 
   const overdue = await Checkout.find({
     status: 'ACTIVE',
     dueTime: { $lt: now },
-  });
+  }).populate('resource', 'name');
 
   const restrictedUsers = new Set();
   for (const checkout of overdue) {
     checkout.status = 'OVERDUE';
     await checkout.save();
     restrictedUsers.add(checkout.createdBy.toString());
+    await notify(checkout.createdBy, {
+      title: 'Equipment overdue',
+      message: `"${checkout.resource?.name ?? 'Your checked-out item'}" is overdue. Please return it as soon as possible.`,
+      type: 'EQUIPMENT_OVERDUE',
+      entityType: 'Checkout',
+      entityId: checkout._id,
+    });
   }
 
   for (const userId of restrictedUsers) {
     await User.findByIdAndUpdate(userId, { equipmentRestricted: true });
+    await notify(userId, {
+      title: 'Equipment requests restricted',
+      message: 'You have been restricted from new equipment requests due to an overdue item. Return it to lift the restriction.',
+      type: 'EQUIPMENT_RESTRICTED',
+    });
   }
 
   return {

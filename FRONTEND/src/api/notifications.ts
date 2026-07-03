@@ -8,10 +8,16 @@ export interface NotificationItem {
   createdAt: string;
 }
 
-/**
- * TODO: backend does not yet expose a notifications endpoint.
- * Intended path: GET /api/v1/notifications
- */
 export function getNotifications() {
   return request<NotificationItem[]>({ method: 'GET', url: '/notifications' });
+}
+
+/** Marks one notification as read. */
+export function markNotificationRead(notificationId: string) {
+  return request<NotificationItem>({ method: 'PATCH', url: `/notifications/${notificationId}/read` });
+}
+
+/** Marks every notification belonging to the current user as read. */
+export function markAllNotificationsRead() {
+  return request<null>({ method: 'PATCH', url: '/notifications/read-all' });
 }

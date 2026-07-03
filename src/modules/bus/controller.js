@@ -23,7 +23,8 @@ const {
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
-const { toCSV } = require('../../utils/csv');
+const { sendCsv } = require('../../utils/csv');
+const { streamTablePdf } = require('../../utils/pdf');
 
 /* ── Fleet management ─────────────────────────────────────────────────────── */
 
@@ -210,7 +211,6 @@ async function logTripEntry(req, res, next) {
     const log = await logTrip(req.user, req.params.id, req.body);
     await logAction(req.user._id, 'BUS_TRIP_LOGGED', 'TripLog', log._id, {
       trip: req.params.id,
-      driverName: log.driverName,
       odometerStart: log.odometerStart,
       odometerEnd: log.odometerEnd,
     }, req.ip);
@@ -257,27 +257,35 @@ async function getOccupancyStats(req, res, next) {
     if (!from || !to) {
       return sendError(res, 'from and to query parameters are required', 400);
     }
-    if (!['json', 'csv'].includes(format)) {
-      return sendError(res, 'format must be one of: json, csv', 400);
+    if (!['json', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: json, csv, pdf', 400);
     }
 
     const report = await getOccupancyReport(from, to);
 
-    if (format === 'csv') {
-      const csv = toCSV(report.buses, [
-        { label: 'Bus ID', value: (b) => b.busId },
-        { label: 'Name', value: (b) => b.name },
-        { label: 'Capacity', value: (b) => (b.capacity ?? '') },
-        { label: 'Status', value: (b) => b.status },
-        { label: 'Trips', value: (b) => b.trips },
-        { label: 'Seats Booked', value: (b) => b.seatsBooked },
-        { label: 'Occupancy %', value: (b) => b.occupancyPercent },
-        { label: 'Km Travelled', value: (b) => b.kmTravelled },
-      ]);
+    const columns = [
+      { label: 'Bus ID', value: (b) => b.busId },
+      { label: 'Name', value: (b) => b.name },
+      { label: 'Capacity', value: (b) => (b.capacity ?? '') },
+      { label: 'Status', value: (b) => b.status },
+      { label: 'Trips', value: (b) => b.trips },
+      { label: 'Seats Booked', value: (b) => b.seatsBooked },
+      { label: 'Occupancy %', value: (b) => b.occupancyPercent },
+      { label: 'Km Travelled', value: (b) => b.kmTravelled },
+    ];
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="bus-occupancy-${from}-to-${to}.csv"`);
-      return res.status(200).send(csv);
+    if (format === 'csv') {
+      return sendCsv(res, `bus-occupancy-${from}-to-${to}.csv`, report.buses, columns);
+    }
+
+    if (format === 'pdf') {
+      return streamTablePdf(res, {
+        title: 'Bus Occupancy Report',
+        subtitle: `Period: ${from} to ${to}`,
+        filename: `bus-occupancy-${from}-to-${to}.pdf`,
+        columns,
+        rows: report.buses,
+      });
     }
 
     return sendSuccess(res, report, 'Occupancy report generated');

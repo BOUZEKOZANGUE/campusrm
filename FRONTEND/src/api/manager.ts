@@ -13,7 +13,6 @@ export interface PendingApproval {
   purpose?: string;
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /manager/approvals/pending */
 export function getPendingApprovals() {
   return request<PendingApproval[]>({ method: 'GET', url: '/manager/approvals/pending' });
 }

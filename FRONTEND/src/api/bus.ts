@@ -79,6 +79,8 @@ export interface Trip {
   status: TripStatus;
   purpose?: string;
   notes?: string;
+  tripStartedAt?: string | null;
+  tripCompletedAt?: string | null;
 }
 
 export interface TripPayload {
@@ -149,7 +151,6 @@ export interface TripStatusPayload {
 }
 
 export interface TripLogPayload {
-  driverName: string;
   odometerStart: number;
   odometerEnd?: number;
   purpose?: string;
@@ -163,7 +164,6 @@ export interface TripLogEntry {
   trip: string;
   bus: string;
   route: string;
-  driverName: string;
   odometerStart: number;
   odometerEnd?: number;
   purpose?: string;

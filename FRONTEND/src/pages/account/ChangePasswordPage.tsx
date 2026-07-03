@@ -8,6 +8,7 @@ import { changePassword } from '@/api/auth';
 import { ApiError } from '@/types/api';
 import { Button, Input, Icon } from '@/components/ui';
 import { toast } from '@/store/toast';
+import { useAuthStore } from '@/store/auth';
 
 const changePasswordSchema = z
   .object({
@@ -32,6 +33,7 @@ export function ChangePasswordPage() {
   });
   const [serverError, setServerError] = useState<string | null>(null);
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
 
   const {
     register,
@@ -80,6 +82,19 @@ export function ChangePasswordPage() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-6 flex flex-col gap-4">
         {serverError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{serverError}</p>}
+
+        {/* Hidden username hint so the browser's autofill scopes the saved-password
+            lookup to this account, instead of guessing among other localhost logins. */}
+        <input
+          type="text"
+          name="email"
+          autoComplete="username"
+          value={user?.email ?? ''}
+          readOnly
+          hidden
+          tabIndex={-1}
+          aria-hidden="true"
+        />
 
         <Input
           type={visible.currentPassword ? 'text' : 'password'}

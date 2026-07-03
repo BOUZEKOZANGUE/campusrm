@@ -10,7 +10,12 @@ const libraryRoutes   = require('./modules/library/routes');
 const labsRoutes      = require('./modules/labs/routes');
 const equipmentRoutes = require('./modules/equipment/routes');
 const logbookRoutes   = require('./modules/logbook/routes');
-const busRoutes       = require('./modules/bus/routes');
+const busRoutes          = require('./modules/bus/routes');
+const busRequestsRoutes  = require('./modules/busRequests/routes');
+const notificationsRoutes = require('./modules/notifications/routes');
+const facultyRoutes   = require('./modules/faculty/routes');
+const studentsRoutes  = require('./modules/students/routes');
+const managerRoutes   = require('./modules/manager/routes');
 
 const app = express();
 
@@ -36,7 +41,12 @@ app.use('/api/v1/library',   libraryRoutes);
 app.use('/api/v1/labs',      labsRoutes);
 app.use('/api/v1/equipment', equipmentRoutes);
 app.use('/api/v1/logbook',   logbookRoutes);
-app.use('/api/v1/bus',       busRoutes);
+app.use('/api/v1/bus',          busRoutes);
+app.use('/api/v1/bus-requests', busRequestsRoutes);
+app.use('/api/v1/notifications', notificationsRoutes);
+app.use('/api/v1/faculty',   facultyRoutes);
+app.use('/api/v1/students',  studentsRoutes);
+app.use('/api/v1/manager',   managerRoutes);
 
 /* ── Error handling (must be last) ───────────────────────── */
 app.use(notFoundHandler);

@@ -7,7 +7,7 @@ const connectDB = require('./src/config/db');
 const { processOverdueJob } = require('./src/jobs/overdueJob');
 const { processEquipmentReminderJob } = require('./src/jobs/equipmentReminderJob');
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 
 (async () => {
   await connectDB();

@@ -17,7 +17,12 @@ const registerSchema = z.object({
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
-export function RegisterPage() {
+interface RegisterPageProps {
+  /** When provided (e.g. rendered inside AuthModal), used instead of navigating to /login. */
+  onSwitchToLogin?: () => void;
+}
+
+export function RegisterPage({ onSwitchToLogin }: RegisterPageProps = {}) {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -37,7 +42,11 @@ export function RegisterPage() {
       toast.success(
         `Account created for ${fullName} (${role.replace(/_/g, ' ')}). An administrator must approve it before you can sign in.`
       );
-      navigate('/login', { replace: true });
+      if (onSwitchToLogin) {
+        onSwitchToLogin();
+      } else {
+        navigate('/login', { replace: true });
+      }
     },
     onError: (err) => {
       setServerError(err instanceof ApiError ? err.message : 'Registration failed. Please try again.');
@@ -52,7 +61,10 @@ export function RegisterPage() {
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
       <div>
-        <h2 className="text-lg font-semibold text-gray-900">Create account</h2>
+        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary-50">
+          <Icon name="key" className="h-6 w-6 text-primary-600" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900">Create account</h2>
         <p className="mt-1 text-sm text-gray-500">
           Enter your institutional School ID to register. Your name, email and role are
           automatically determined from the university registry.
@@ -104,9 +116,19 @@ export function RegisterPage() {
 
       <p className="text-center text-sm text-gray-500">
         Already have an account?{' '}
-        <Link to="/login" className="font-medium text-primary-600 hover:text-primary-700">
-          Sign in
-        </Link>
+        {onSwitchToLogin ? (
+          <button
+            type="button"
+            onClick={onSwitchToLogin}
+            className="font-medium text-primary-600 hover:text-primary-700"
+          >
+            Sign in
+          </button>
+        ) : (
+          <Link to="/login" className="font-medium text-primary-600 hover:text-primary-700">
+            Sign in
+          </Link>
+        )}
       </p>
     </form>
   );

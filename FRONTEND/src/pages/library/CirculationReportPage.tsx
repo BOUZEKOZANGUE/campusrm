@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getCirculationReport, type CirculationTransaction } from '@/api/library';
-import { fetchCsv } from '@/utils/csv';
+import { fetchCsv, fetchPdf } from '@/utils/csv';
 import { Badge, Button, Input, Spinner, ErrorState, EmptyState, StatCard, Table, type Column } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { formatDateTime } from '@/utils/date';
@@ -19,7 +19,8 @@ export function CirculationReportPage() {
   const [from, setFrom] = useState(isoDate(THIRTY_DAYS_AGO));
   const [to, setTo] = useState(isoDate(TODAY));
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
-  const [isExporting, setIsExporting] = useState(false);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const query = useQuery({
     queryKey: ['library', 'reports', 'circulation', range],
@@ -41,13 +42,28 @@ export function CirculationReportPage() {
       toast.error('Select both a start and end date.');
       return;
     }
-    setIsExporting(true);
+    setIsExportingCsv(true);
     try {
-      await fetchCsv('/library/reports/circulation', { from, to, format: 'csv' });
+      await fetchCsv('/library/reports/circulation', { from, to });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
     } finally {
-      setIsExporting(false);
+      setIsExportingCsv(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!from || !to) {
+      toast.error('Select both a start and end date.');
+      return;
+    }
+    setIsExportingPdf(true);
+    try {
+      await fetchPdf('/library/reports/circulation', { from, to });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
+    } finally {
+      setIsExportingPdf(false);
     }
   }
 
@@ -85,8 +101,11 @@ export function CirculationReportPage() {
         <Button type="submit" isLoading={query.isFetching}>
           Generate Report
         </Button>
-        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExporting}>
+        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExportingCsv}>
           Export CSV
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => void handleExportPdf()} isLoading={isExportingPdf}>
+          Export PDF
         </Button>
       </form>
 

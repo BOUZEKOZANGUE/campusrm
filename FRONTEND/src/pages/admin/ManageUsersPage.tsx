@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getUsers, approveUser, rejectUser, type AccountStatus, type AdminUser } from '@/api/admin';
+import {
+  getUsers,
+  approveUser,
+  rejectUser,
+  blockUser,
+  unblockUser,
+  deleteUser,
+  type AccountStatus,
+  type AdminUser,
+} from '@/api/admin';
 import { Badge, Button, Select, Spinner, ErrorState, EmptyState, Table, Pagination, type Column } from '@/components/ui';
 import { ROLE_LABELS } from '@/constants/roles';
 import { ApiError } from '@/types/api';
@@ -10,6 +19,7 @@ import { toast } from '@/store/toast';
 const STATUS_OPTIONS: { value: AccountStatus; label: string }[] = [
   { value: 'PENDING', label: 'Pending approval' },
   { value: 'ACTIVE', label: 'Active' },
+  { value: 'BLOCKED', label: 'Blocked' },
   { value: 'ALL', label: 'All accounts' },
 ];
 
@@ -46,6 +56,43 @@ export function ManageUsersPage() {
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Unable to reject this account.'),
   });
 
+  const blockMutation = useMutation({
+    mutationFn: blockUser,
+    onSuccess: () => {
+      toast.success('Account blocked.');
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Unable to block this account.'),
+  });
+
+  const unblockMutation = useMutation({
+    mutationFn: unblockUser,
+    onSuccess: () => {
+      toast.success('Account unblocked.');
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Unable to unblock this account.'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteUser,
+    onSuccess: () => {
+      toast.success('Account deleted.');
+      invalidate();
+    },
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Unable to delete this account.'),
+  });
+
+  function handleBlock(user: AdminUser) {
+    if (!window.confirm(`Block ${user.fullName}? They will immediately lose access until unblocked.`)) return;
+    blockMutation.mutate(user._id);
+  }
+
+  function handleDelete(user: AdminUser) {
+    if (!window.confirm(`Permanently delete ${user.fullName}'s account? This cannot be undone.`)) return;
+    deleteMutation.mutate(user._id);
+  }
+
   const users = usersQuery.data?.data ?? [];
   const meta = usersQuery.data?.meta;
 
@@ -57,32 +104,80 @@ export function ManageUsersPage() {
     { header: 'Requested', accessor: (u) => formatDateTime(u.createdAt) },
     {
       header: 'Status',
-      accessor: (u) => (u.isActive ? <Badge color="green">Active</Badge> : <Badge color="yellow">Pending</Badge>),
+      accessor: (u) => {
+        if (u.status === 'ACTIVE') return <Badge color="green">Active</Badge>;
+        if (u.status === 'BLOCKED') return <Badge color="red">Blocked</Badge>;
+        return <Badge color="yellow">Pending</Badge>;
+      },
     },
     {
       header: 'Actions',
-      accessor: (u) =>
-        u.isActive ? (
-          <span className="text-gray-400">—</span>
-        ) : (
+      accessor: (u) => {
+        if (u.status === 'PENDING') {
+          return (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => approveMutation.mutate(u._id)}
+                isLoading={approveMutation.isPending && approveMutation.variables === u._id}
+              >
+                Approve
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => rejectMutation.mutate(u._id)}
+                isLoading={rejectMutation.isPending && rejectMutation.variables === u._id}
+              >
+                Reject
+              </Button>
+            </div>
+          );
+        }
+
+        if (u.status === 'ACTIVE') {
+          return (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => handleBlock(u)}
+                isLoading={blockMutation.isPending && blockMutation.variables === u._id}
+              >
+                Block
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => handleDelete(u)}
+                isLoading={deleteMutation.isPending && deleteMutation.variables === u._id}
+              >
+                Delete
+              </Button>
+            </div>
+          );
+        }
+
+        return (
           <div className="flex gap-2">
             <Button
               size="sm"
-              onClick={() => approveMutation.mutate(u._id)}
-              isLoading={approveMutation.isPending && approveMutation.variables === u._id}
+              onClick={() => unblockMutation.mutate(u._id)}
+              isLoading={unblockMutation.isPending && unblockMutation.variables === u._id}
             >
-              Approve
+              Unblock
             </Button>
             <Button
               size="sm"
               variant="danger"
-              onClick={() => rejectMutation.mutate(u._id)}
-              isLoading={rejectMutation.isPending && rejectMutation.variables === u._id}
+              onClick={() => handleDelete(u)}
+              isLoading={deleteMutation.isPending && deleteMutation.variables === u._id}
             >
-              Reject
+              Delete
             </Button>
           </div>
-        ),
+        );
+      },
     },
   ];
 
@@ -116,11 +211,15 @@ export function ManageUsersPage() {
         />
       ) : users.length === 0 ? (
         <EmptyState
-          title={status === 'PENDING' ? 'No pending requests' : 'No users found'}
+          title={
+            status === 'PENDING' ? 'No pending requests' : status === 'BLOCKED' ? 'No blocked accounts' : 'No users found'
+          }
           description={
             status === 'PENDING'
               ? 'New account requests awaiting approval will appear here.'
-              : 'Try a different filter.'
+              : status === 'BLOCKED'
+                ? 'Accounts you block will appear here until unblocked.'
+                : 'Try a different filter.'
           }
         />
       ) : (

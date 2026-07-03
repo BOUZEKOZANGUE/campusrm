@@ -29,10 +29,21 @@ const userSchema = new mongoose.Schema(
       enum: ['STUDENT', 'FACULTY', 'STAFF', 'ADMIN', 'LIBRARIAN', 'LAB_MANAGER', 'EQUIPMENT_MANAGER', 'BUS_MANAGER'],
       default: 'STUDENT',
     },
-    /** New accounts start pending; an admin must approve before login is allowed. */
+    /** New accounts start pending; an admin must approve before login is allowed. Mirrors `status`. */
     isActive: {
       type: Boolean,
       default: false,
+    },
+    /**
+     * Lifecycle state, distinct from the `isActive` login gate so a manually-
+     * or auto-blocked account can't be mistaken for a fresh pending signup.
+     * PENDING: awaiting first approval. ACTIVE: approved, in good standing.
+     * BLOCKED: approved once, then blocked (by an admin or auto-suspended for overdue items).
+     */
+    status: {
+      type: String,
+      enum: ['PENDING', 'ACTIVE', 'BLOCKED'],
+      default: 'PENDING',
     },
     department: {
       type: String,

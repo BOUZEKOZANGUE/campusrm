@@ -7,13 +7,19 @@ const {
   searchBooks,
   getBookById,
   borrowBook,
+  notifyLibrarian,
+  requestBorrow,
+  approveBorrowRequest,
+  rejectBorrowRequest,
+  getMyBookRequests,
   returnBook,
   getUserBooks,
   getCirculationReport,
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
-const { toCSV } = require('../../utils/csv');
+const { sendCsv } = require('../../utils/csv');
+const { streamTablePdf } = require('../../utils/pdf');
 
 async function createBook(req, res, next) {
   try {
@@ -88,6 +94,71 @@ async function borrowBookController(req, res, next) {
   }
 }
 
+/* ── Borrow request & approval flow ──────────────────────────────────────── */
+
+async function requestBorrowController(req, res, next) {
+  try {
+    const { bookId, pickupDate, pickupDeadline, purpose } = req.body;
+    if (!bookId) return sendError(res, 'bookId is required', 400);
+
+    const booking = await requestBorrow(bookId, req.user._id, { pickupDate, pickupDeadline, purpose });
+
+    await logAction(
+      req.user._id,
+      'BOOK_BORROW_REQUESTED',
+      'Booking',
+      booking._id,
+      { bookId, pickupDate: booking.startTime, pickupDeadline: booking.endTime, purpose },
+      req.ip
+    );
+
+    await notifyLibrarian(booking);
+
+    return sendSuccess(res, booking, 'Borrow request submitted and pending librarian approval', 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function approveBorrowController(req, res, next) {
+  try {
+    const { booking, transaction } = await approveBorrowRequest(req.params.id, req.user._id);
+    await logAction(
+      req.user._id,
+      'BOOK_BORROW_APPROVED',
+      'Booking',
+      booking._id,
+      { transactionId: transaction._id },
+      req.ip
+    );
+    return sendSuccess(res, { booking, transaction }, 'Borrow request approved and book checked out');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function rejectBorrowController(req, res, next) {
+  try {
+    const { reason } = req.body;
+    if (!reason) return sendError(res, 'reason is required', 400);
+
+    const booking = await rejectBorrowRequest(req.params.id, req.user._id, reason);
+    await logAction(req.user._id, 'BOOK_BORROW_REJECTED', 'Booking', booking._id, { reason }, req.ip);
+    return sendSuccess(res, booking, 'Borrow request rejected');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getMyBookRequestsController(req, res, next) {
+  try {
+    const requests = await getMyBookRequests(req.user._id);
+    return sendSuccess(res, requests, 'Your book requests');
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function returnBookController(req, res, next) {
   try {
     const transaction = await returnBook(
@@ -125,27 +196,35 @@ async function getCirculationStats(req, res, next) {
       return sendError(res, 'format must be one of: json, csv, pdf, excel', 400);
     }
 
-    if (format === 'pdf' || format === 'excel') {
+    if (format === 'excel') {
       return sendError(res, `Report format '${format}' is not yet implemented`, 501);
     }
 
     const { summary, transactions } = await getCirculationReport({ from, to });
 
-    if (format === 'csv') {
-      const csv = toCSV(transactions, [
-        { label: 'Transaction ID', value: (t) => t._id },
-        { label: 'Book', value: (t) => t.book?.name || '' },
-        { label: 'Borrower', value: (t) => t.user?.fullName || '' },
-        { label: 'Borrower Email', value: (t) => t.user?.email || '' },
-        { label: 'Checkout Date', value: (t) => t.checkoutDate?.toISOString() || '' },
-        { label: 'Due Date', value: (t) => t.dueDate?.toISOString() || '' },
-        { label: 'Return Date', value: (t) => t.returnDate?.toISOString() || '' },
-        { label: 'Status', value: (t) => t.status },
-      ]);
+    const columns = [
+      { label: 'Transaction ID', value: (t) => t._id },
+      { label: 'Book', value: (t) => t.book?.name || '' },
+      { label: 'Borrower', value: (t) => t.user?.fullName || '' },
+      { label: 'Borrower Email', value: (t) => t.user?.email || '' },
+      { label: 'Checkout Date', value: (t) => t.checkoutDate?.toISOString() || '' },
+      { label: 'Due Date', value: (t) => t.dueDate?.toISOString() || '' },
+      { label: 'Return Date', value: (t) => t.returnDate?.toISOString() || '' },
+      { label: 'Status', value: (t) => t.status },
+    ];
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="circulation-report-${from}-to-${to}.csv"`);
-      return res.status(200).send(csv);
+    if (format === 'csv') {
+      return sendCsv(res, `circulation-report-${from}-to-${to}.csv`, transactions, columns);
+    }
+
+    if (format === 'pdf') {
+      return streamTablePdf(res, {
+        title: 'Library Circulation Report',
+        subtitle: `Period: ${from} to ${to}`,
+        filename: `circulation-report-${from}-to-${to}.pdf`,
+        columns,
+        rows: transactions,
+      });
     }
 
     return sendSuccess(res, { summary, transactions }, 'Circulation report generated');
@@ -161,6 +240,10 @@ module.exports = {
   searchBooksList,
   getBookDetails,
   borrowBookController,
+  requestBorrowController,
+  approveBorrowController,
+  rejectBorrowController,
+  getMyBookRequestsController,
   returnBookController,
   getMyBooks,
   getCirculationStats,

@@ -40,7 +40,9 @@ apiClient.interceptors.response.use(
       useAuthStore.getState().logout();
       if (!hasRedirectedToLogin) {
         hasRedirectedToLogin = true;
-        window.location.href = '/login';
+        // Full page navigation (no React Router context here), so the Sign In tab
+        // is reopened via a query param rather than router state.
+        window.location.href = '/?auth=login';
       }
     }
 

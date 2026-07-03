@@ -3,7 +3,9 @@
 const Resource = require('../../models/Resource');
 const Booking = require('../../models/Booking');
 const MaintenanceLog = require('../../models/MaintenanceLog');
+const User = require('../../models/User');
 const { findConflicts, suggestAlternatives, maintenanceWindow } = require('../shared/conflictDetection');
+const { notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const ACTIVE_BOOKING_STATUSES = ['PENDING', 'CONFIRMED'];
 
@@ -97,12 +99,20 @@ async function createBookingRequest(labId, userId, { startTime, endTime, purpose
   return booking;
 }
 
-/**
- * Stub for the resource-manager notification flow — replace with a real
- * email/push integration in a future iteration.
- */
-function notifyResourceManager(booking) {
-  console.log(`[Notify] Lab booking ${booking._id} is pending approval for resource ${booking.resource}`);
+/** Notifies the lab's manager (or every LAB_MANAGER/ADMIN) that a booking is pending approval. */
+async function notifyResourceManager(booking) {
+  const [resource, requester] = await Promise.all([
+    Resource.findById(booking.resource).select('name managedBy'),
+    User.findById(booking.createdBy).select('fullName'),
+  ]);
+
+  await notifyResourceManagerOrRole(resource, ['LAB_MANAGER'], {
+    title: 'New lab booking request',
+    message: `${requester?.fullName ?? 'A user'} requested "${resource?.name ?? 'a lab'}" — pending your approval.`,
+    type: 'LAB_BOOKING_PENDING',
+    entityType: 'Booking',
+    entityId: booking._id,
+  });
 }
 
 /**

@@ -35,6 +35,7 @@ import { ApiError } from '@/types/api';
 import { BOOKING_STATUS_COLOR } from '@/utils/status';
 import { formatDateTime, toDateInputValue, toTimeInputValue } from '@/utils/date';
 import { toast } from '@/store/toast';
+import { useAuthStore } from '@/store/auth';
 
 const STATUS_OPTIONS: SelectOption[] = [
   { value: 'CONFIRMED', label: 'Confirmed' },
@@ -137,7 +138,6 @@ function ScheduleTripModal({ isOpen, onClose, busOptions, routeOptions, conflict
           <Input type="time" label="Departure" error={errors.departureTime?.message} {...register('departureTime')} />
           <Input type="time" label="Arrival" error={errors.arrivalTime?.message} {...register('arrivalTime')} />
         </div>
-
         {conflict && (
           <div className="rounded-md border border-yellow-200 bg-yellow-50 p-4">
             <p className="text-sm font-medium text-yellow-800">
@@ -189,7 +189,6 @@ function ScheduleTripModal({ isOpen, onClose, busOptions, routeOptions, conflict
 }
 
 const logTripSchema = z.object({
-  driverName: z.string().trim().min(1, 'Driver name is required'),
   odometerStart: z.string().min(1, 'Odometer start is required'),
   odometerEnd: z.string().trim().optional(),
   purpose: z.string().trim().optional(),
@@ -200,7 +199,6 @@ const logTripSchema = z.object({
 type LogTripFormValues = z.infer<typeof logTripSchema>;
 
 const EMPTY_LOG_FORM: LogTripFormValues = {
-  driverName: '',
   odometerStart: '',
   odometerEnd: '',
   purpose: '',
@@ -231,7 +229,6 @@ function LogTripModal({ trip, onClose, onSubmit, isSubmitting }: LogTripModalPro
 
   function submit(values: LogTripFormValues) {
     onSubmit({
-      driverName: values.driverName,
       odometerStart: Number(values.odometerStart),
       odometerEnd: values.odometerEnd ? Number(values.odometerEnd) : undefined,
       purpose: values.purpose || undefined,
@@ -257,7 +254,6 @@ function LogTripModal({ trip, onClose, onSubmit, isSubmitting }: LogTripModalPro
       }
     >
       <form className="flex flex-col gap-4">
-        <Input label="Driver name" error={errors.driverName?.message} {...register('driverName')} />
         <div className="grid grid-cols-2 gap-4">
           <Input type="number" min={0} label="Odometer start" error={errors.odometerStart?.message} {...register('odometerStart')} />
           <Input type="number" min={0} label="Odometer end (optional)" error={errors.odometerEnd?.message} {...register('odometerEnd')} />
@@ -335,6 +331,7 @@ export function BusTripsPage() {
   const queryClient = useQueryClient();
   const [routeFilter, setRouteFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const canEdit = useAuthStore((state) => state.user?.role) === 'BUS_MANAGER';
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [conflict, setConflict] = useState<TripConflictData | null>(null);
   const [loggingTrip, setLoggingTrip] = useState<Trip | null>(null);
@@ -402,6 +399,20 @@ export function BusTripsPage() {
 
   const trips = tripsQuery.data?.data ?? [];
 
+  const actionColumn: Column<Trip> = {
+    header: 'Actions',
+    accessor: (t) => (
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" onClick={() => setLoggingTrip(t)}>
+          Log Trip
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => setStatusTrip(t)}>
+          Update Status
+        </Button>
+      </div>
+    ),
+  };
+
   const columns: Column<Trip>[] = [
     { header: 'Route', accessor: (t) => (t.route ? `${t.route.origin} → ${t.route.destination}` : '—') },
     { header: 'Bus', accessor: (t) => t.resource?.name ?? '—' },
@@ -411,19 +422,7 @@ export function BusTripsPage() {
       header: 'Status',
       accessor: (t) => <Badge color={BOOKING_STATUS_COLOR[t.status] ?? 'gray'}>{t.status}</Badge>,
     },
-    {
-      header: 'Actions',
-      accessor: (t) => (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => setLoggingTrip(t)}>
-            Log Trip
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setStatusTrip(t)}>
-            Update Status
-          </Button>
-        </div>
-      ),
-    },
+    ...(canEdit ? [actionColumn] : []),
   ];
 
   return (
@@ -431,16 +430,18 @@ export function BusTripsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Bus Trips</h1>
-          <p className="text-sm text-gray-500">Schedule trips, record driver/odometer logs, and update trip status.</p>
+          <p className="text-sm text-gray-500">Schedule trips, record odometer logs, and update trip status.</p>
         </div>
-        <Button
-          onClick={() => {
-            setConflict(null);
-            setScheduleOpen(true);
-          }}
-        >
-          Schedule Trip
-        </Button>
+        {canEdit && (
+          <Button
+            onClick={() => {
+              setConflict(null);
+              setScheduleOpen(true);
+            }}
+          >
+            Schedule Trip
+          </Button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200">

@@ -8,6 +8,7 @@ const Assignment = require('../../models/Assignment');
 const AssignmentMark = require('../../models/AssignmentMark');
 const InternalMark = require('../../models/InternalMark');
 const User = require('../../models/User');
+const { notify } = require('../../utils/notifier');
 
 const MANAGER_ROLES = ['ADMIN'];
 const LATE_WEIGHT = 0.5;
@@ -27,16 +28,27 @@ function isManager(role) {
   return MANAGER_ROLES.includes(role);
 }
 
-/* ── Notifications (stubs — replace with real email/push integration) ───── */
+/* ── Notifications ────────────────────────────────────────────────────── */
 
-function notifyMarksPublished(studentId, context) {
-  console.log(`[Notify] Marks published for student ${studentId}:`, context);
+async function notifyMarksPublished(studentId, context) {
+  const label = context.type === 'ASSIGNMENT_MARK' ? 'assignment' : 'internal assessment';
+  await notify(studentId, {
+    title: 'New marks published',
+    message: `Your ${label} marks have been recorded: ${context.marks}/${context.maxMarks}.`,
+    type: context.type,
+    entityType: context.type === 'ASSIGNMENT_MARK' ? 'Assignment' : 'InternalMark',
+    entityId: context.assignmentId ?? context.subjectId,
+  });
 }
 
-function notifyLowAttendance(studentId, subjectId, percent) {
-  console.log(
-    `[Notify] Attendance for student ${studentId} in subject ${subjectId} dropped to ${percent}% (below ${MIN_ATTENDANCE_PERCENT}%)`
-  );
+async function notifyLowAttendance(studentId, subjectId, percent) {
+  await notify(studentId, {
+    title: 'Low attendance warning',
+    message: `Your attendance has dropped to ${percent}%, below the required ${MIN_ATTENDANCE_PERCENT}%.`,
+    type: 'LOW_ATTENDANCE',
+    entityType: 'Subject',
+    entityId: subjectId,
+  });
 }
 
 /* ── Subject & Enrollment management ─────────────────────────────────────
@@ -362,7 +374,7 @@ async function finalizeAttendance(subjectId, studentIds) {
       const stats = computeAttendanceStats(subjectRecords);
 
       if (stats.percent < MIN_ATTENDANCE_PERCENT) {
-        notifyLowAttendance(studentId, subjectId, stats.percent);
+        await notifyLowAttendance(studentId, subjectId, stats.percent);
       }
 
       return { studentId, ...stats };
@@ -503,7 +515,7 @@ async function recordInternalMarks(user, { studentId, subjectId, component, mark
     { new: true, upsert: true }
   );
 
-  notifyMarksPublished(studentId, { type: 'INTERNAL_MARK', subjectId, component, marks, maxMarks });
+  await notifyMarksPublished(studentId, { type: 'INTERNAL_MARK', subjectId, component, marks, maxMarks });
 
   return record;
 }
@@ -620,7 +632,7 @@ async function recordAssignmentMarks(user, assignmentId, marksList) {
       { marks: row.marks, submittedAt: new Date() },
       { new: true, upsert: true }
     );
-    notifyMarksPublished(row.studentId, { type: 'ASSIGNMENT_MARK', assignmentId, marks: row.marks, maxMarks: assignment.maxMarks });
+    await notifyMarksPublished(row.studentId, { type: 'ASSIGNMENT_MARK', assignmentId, marks: row.marks, maxMarks: assignment.maxMarks });
     results.push(record);
   }
 

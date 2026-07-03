@@ -1,6 +1,9 @@
 'use strict';
 
-const { listUsers, approveUser, rejectUser, getUsersByRole } = require('./service');
+const {
+  listUsers, approveUser, rejectUser, blockUser, unblockUser, deleteUser, getUsersByRole,
+  getBookingsByStatus, getResourceStatusBreakdown, getBookingActivityTrend,
+} = require('./service');
 const InstitutionalRegistry = require('../../models/InstitutionalRegistry');
 const User = require('../../models/User');
 const Resource = require('../../models/Resource');
@@ -12,7 +15,7 @@ const { logAction } = require('../../utils/auditLogger');
 
 /**
  * GET /api/v1/admin/users
- * Query: status (PENDING|ACTIVE|ALL), role, page, limit
+ * Query: status (PENDING|ACTIVE|BLOCKED|ALL), role, page, limit
  */
 async function getUsers(req, res, next) {
   try {
@@ -47,6 +50,48 @@ async function rejectUserAccount(req, res, next) {
     const user = await rejectUser(req.params.id);
     await logAction(req.user._id, 'USER_REJECTED', 'User', user._id, { email: user.email, role: user.role }, req.ip);
     return sendSuccess(res, null, 'User account rejected and removed');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * PATCH /api/v1/admin/users/:id/block
+ * Revokes login access for an active account without deleting it.
+ */
+async function blockUserAccount(req, res, next) {
+  try {
+    const user = await blockUser(req.params.id, req.user._id);
+    await logAction(req.user._id, 'USER_BLOCKED', 'User', user._id, { email: user.email, role: user.role }, req.ip);
+    return sendSuccess(res, user, 'User account blocked');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * PATCH /api/v1/admin/users/:id/unblock
+ * Restores login access for a previously blocked account.
+ */
+async function unblockUserAccount(req, res, next) {
+  try {
+    const user = await unblockUser(req.params.id);
+    await logAction(req.user._id, 'USER_UNBLOCKED', 'User', user._id, { email: user.email, role: user.role }, req.ip);
+    return sendSuccess(res, user, 'User account unblocked');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * DELETE /api/v1/admin/users/:id
+ * Permanently removes an account. Refuses if it has open bookings/loans.
+ */
+async function deleteUserAccount(req, res, next) {
+  try {
+    const user = await deleteUser(req.params.id, req.user._id);
+    await logAction(req.user._id, 'USER_DELETED', 'User', user._id, { email: user.email, role: user.role }, req.ip);
+    return sendSuccess(res, null, 'User account deleted');
   } catch (err) {
     return next(err);
   }
@@ -94,7 +139,10 @@ async function getRegistry(req, res, next) {
 const FLAGGED_ACTIONS = [
   'LOGIN_FAILED',
   'LOGIN_BLOCKED_PENDING',
+  'LOGIN_BLOCKED_ACCOUNT',
   'USER_REJECTED',
+  'USER_BLOCKED',
+  'USER_DELETED',
   'EQUIPMENT_RESTRICTED',
   'PASSWORD_CHANGED',
 ];
@@ -114,7 +162,7 @@ async function getStats(req, res, next) {
 
     const [activeBookings, pendingUsers, pendingLabBookings, pendingEquipmentRequests] = await Promise.all([
       Booking.countDocuments({ status: { $in: ['CONFIRMED', 'PENDING'] } }),
-      User.countDocuments({ isActive: false }),
+      User.countDocuments({ status: 'PENDING' }),
       Booking.countDocuments({ status: 'PENDING', resource: { $in: labIds } }),
       Booking.countDocuments({ status: 'PENDING', resource: { $in: equipIds } }),
     ]);
@@ -259,7 +307,7 @@ async function getBadgeCounts(req, res, next) {
     const counts = {};
 
     if (role === 'ADMIN') {
-      counts.pendingUsers = await User.countDocuments({ isActive: false });
+      counts.pendingUsers = await User.countDocuments({ status: 'PENDING' });
     }
 
     if (role === 'ADMIN' || role === 'LAB_MANAGER') {
@@ -272,15 +320,42 @@ async function getBadgeCounts(req, res, next) {
       counts.pendingEquipmentRequests = await Booking.countDocuments({ status: 'PENDING', resource: { $in: equipIds } });
     }
 
+    if (role === 'ADMIN' || role === 'LIBRARIAN') {
+      const bookIds = await Resource.distinct('_id', { type: 'OTHER' });
+      counts.pendingLibraryRequests = await Booking.countDocuments({ status: 'PENDING', resource: { $in: bookIds } });
+    }
+
     return sendSuccess(res, counts, 'Badge counts retrieved');
   } catch (err) {
     return next(err);
   }
 }
 
+/**
+ * GET /api/v1/admin/dashboard-charts
+ * Query: trendDays (default 14) — window for the activity trend chart.
+ * Bundles the three chart datasets used by the admin dashboard in one call.
+ */
+async function getDashboardCharts(req, res, next) {
+  try {
+    const trendDays = Math.min(60, Math.max(7, parseInt(req.query.trendDays, 10) || 14));
+
+    const [bookingsByStatus, resourceStatus, activityTrend] = await Promise.all([
+      getBookingsByStatus(),
+      getResourceStatusBreakdown(),
+      getBookingActivityTrend(trendDays),
+    ]);
+
+    return sendSuccess(res, { bookingsByStatus, resourceStatus, activityTrend }, 'Dashboard charts retrieved');
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
-  getUsers, approveUserAccount, rejectUserAccount, getUsersByRoleStats,
+  getUsers, approveUserAccount, rejectUserAccount, blockUserAccount, unblockUserAccount, deleteUserAccount,
+  getUsersByRoleStats,
   getRegistry, getBadgeCounts,
   getStats, getActivity, getAuditFlags,
-  getAuditLog,
+  getAuditLog, getDashboardCharts,
 };

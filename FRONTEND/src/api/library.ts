@@ -1,4 +1,5 @@
 import { request } from '@/api/client';
+import type { BookingStatus, ResourceRef } from '@/types/api';
 
 /** Resource.status values applicable to library books. */
 export type BookStatus = 'AVAILABLE' | 'BOOKED' | 'CHECKED_OUT' | 'MAINTENANCE' | 'RETIRED';
@@ -105,9 +106,54 @@ export function deleteBook(id: string) {
   return request<null>({ method: 'DELETE', url: `/library/books/${id}` });
 }
 
-/** POST /library/borrow — borrow a book (STUDENT/FACULTY/STAFF). */
+/** POST /library/borrow — immediate walk-in checkout (LIBRARIAN/ADMIN only). */
 export function borrowBook(bookId: string, conditionAtCheckout?: string) {
   return request<{ _id: string }>({ method: 'POST', url: '/library/borrow', data: { bookId, conditionAtCheckout } });
+}
+
+/** A book borrow request awaiting (or having received) librarian review. */
+export interface BookRequest {
+  _id: string;
+  resource: ResourceRef | null;
+  createdBy?: { _id: string; fullName: string; email: string; role?: string } | null;
+  startTime: string;
+  endTime: string;
+  status: BookingStatus;
+  purpose?: string;
+  notes?: string;
+}
+
+/** Payload for requesting to borrow a book — the essential questions the librarian reviews. */
+export interface RequestBorrowPayload {
+  /** The date the requester plans to come collect the book. */
+  pickupDate: string;
+  /** The last date the requester can still come collect it before the request lapses. */
+  pickupDeadline: string;
+  /** Why the requester needs this book. */
+  purpose: string;
+}
+
+/** POST /library/books/:id/request — submit a borrow request for librarian review. */
+export function requestBorrowBook(bookId: string, payload: RequestBorrowPayload) {
+  return request<BookRequest>({ method: 'POST', url: `/library/books/${bookId}/request`, data: payload });
+}
+
+/** GET /library/requests/me — the current user's book borrow requests. */
+export function getMyBookRequests() {
+  return request<BookRequest[]>({ method: 'GET', url: '/library/requests/me' });
+}
+
+/** PUT /library/requests/:id/approve — approve a pending borrow request and check the book out (LIBRARIAN/ADMIN). */
+export function approveBorrowRequest(id: string) {
+  return request<{ booking: BookRequest; transaction: { _id: string } }>({
+    method: 'PUT',
+    url: `/library/requests/${id}/approve`,
+  });
+}
+
+/** PUT /library/requests/:id/reject — reject a pending borrow request with a reason (LIBRARIAN/ADMIN). */
+export function rejectBorrowRequest(id: string, reason: string) {
+  return request<BookRequest>({ method: 'PUT', url: `/library/requests/${id}/reject`, data: { reason } });
 }
 
 /** PUT /library/return/:transactionId — process a return (LIBRARIAN/ADMIN). */

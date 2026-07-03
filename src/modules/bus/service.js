@@ -6,7 +6,9 @@ const Route = require('../../models/Route');
 const BusSeatBooking = require('../../models/BusSeatBooking');
 const TripLog = require('../../models/TripLog');
 const MaintenanceLog = require('../../models/MaintenanceLog');
+const User = require('../../models/User');
 const { findConflicts, suggestAlternatives } = require('../shared/conflictDetection');
+const { notify, notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const MANAGER_ROLES = ['BUS_MANAGER', 'ADMIN'];
 const ACTIVE_TRIP_STATUSES = ['PENDING', 'CONFIRMED', 'DELAYED'];
@@ -28,25 +30,55 @@ function isManager(role) {
   return MANAGER_ROLES.includes(role);
 }
 
-/* ── Notifications (stubs — replace with real email/push integration) ───── */
+/* ── Notifications ────────────────────────────────────────────────────── */
 
-function notifyBookingConfirmed(userId, trip) {
-  console.log(`[Notify] Bus seat confirmed for user ${userId} on trip ${trip._id}`);
-}
-
-function notifyBookingCancelled(userId, trip) {
-  console.log(`[Notify] Bus seat cancelled for user ${userId} on trip ${trip._id}`);
-}
-
-function notifyPassengers(passengerUserIds, trip, status) {
-  passengerUserIds.forEach((userId) => {
-    console.log(`[Notify] Trip ${trip._id} is now ${status} — notifying passenger ${userId}`);
+async function notifyBookingConfirmed(userId, trip) {
+  await notify(userId, {
+    title: 'Seat reservation confirmed',
+    message: `Your seat on the ${trip.route?.name ?? 'scheduled'} trip is confirmed.`,
+    type: 'BUS_SEAT_CONFIRMED',
+    entityType: 'Booking',
+    entityId: trip._id,
   });
 }
 
-function notifyMaintenanceDue(bus, log) {
-  console.log(`[Notify] Maintenance ${log.type || log.description} due for bus ${bus._id} on ${log.scheduledDate}`);
+async function notifyBookingCancelled(userId, trip) {
+  await notify(userId, {
+    title: 'Seat reservation cancelled',
+    message: `Your seat on the ${trip.route?.name ?? 'scheduled'} trip has been cancelled.`,
+    type: 'BUS_SEAT_CANCELLED',
+    entityType: 'Booking',
+    entityId: trip._id,
+  });
 }
+
+async function notifyPassengers(passengerUserIds, trip, status) {
+  const verb = status === 'CANCELLED' ? 'cancelled' : 'delayed';
+  await Promise.all(
+    passengerUserIds.map((userId) =>
+      notify(userId, {
+        title: `Trip ${verb}`,
+        message: `Your trip on ${trip.route?.name ?? 'your route'} has been ${verb}.`,
+        type: `BUS_TRIP_${status}`,
+        entityType: 'Booking',
+        entityId: trip._id,
+      })
+    )
+  );
+}
+
+async function notifyMaintenanceDue(bus, log) {
+  await notifyResourceManagerOrRole(bus, ['BUS_MANAGER'], {
+    title: 'Bus maintenance scheduled',
+    message: `Maintenance for "${bus.name}" is scheduled${
+      log.scheduledDate ? ` for ${new Date(log.scheduledDate).toLocaleDateString()}` : ''
+    }.`,
+    type: 'BUS_MAINTENANCE_DUE',
+    entityType: 'MaintenanceLog',
+    entityId: log._id,
+  });
+}
+
 
 /* ── Fleet management (BUS-21 add/edit/remove buses) ─────────────────────── */
 
@@ -197,7 +229,7 @@ async function scheduleTrip(user, { busId, routeId, date, departureTime, arrival
     overridden = true;
   }
 
-  const trip = await Booking.create({
+  let trip = await Booking.create({
     resource: busId,
     route: routeId,
     createdBy: user._id,
@@ -208,6 +240,8 @@ async function scheduleTrip(user, { busId, routeId, date, departureTime, arrival
     purpose: `Scheduled trip on route ${routeId}`,
     notes: overridden ? `Conflict override: ${justification}` : undefined,
   });
+
+  trip = await trip.populate(['resource', 'route']);
 
   return { trip, overridden, justification: overridden ? justification : undefined };
 }
@@ -305,7 +339,7 @@ async function reserveSeat(user, { tripId, seatNo }) {
     status: 'CONFIRMED',
   });
 
-  notifyBookingConfirmed(user._id, trip);
+  await notifyBookingConfirmed(user._id, trip);
   return booking;
 }
 
@@ -339,7 +373,7 @@ async function cancelReservation(user, bookingId) {
   booking.status = 'CANCELLED';
   await booking.save();
 
-  notifyBookingCancelled(booking.user, trip);
+  await notifyBookingCancelled(booking.user, trip);
   return booking;
 }
 
@@ -386,7 +420,7 @@ async function updateTripStatus(user, tripId, { status, reason }) {
       );
     }
 
-    notifyPassengers(seatBookings.map((b) => b.user), trip, status);
+    await notifyPassengers(seatBookings.map((b) => b.user), trip, status);
   }
 
   return trip;
@@ -398,9 +432,9 @@ async function updateTripStatus(user, tripId, { status, reason }) {
  * Records the operational details of an executed trip: driver, odometer
  * start/end (feeds the utilisation dashboard), purpose, and timestamps.
  */
-async function logTrip(user, tripId, { driverName, odometerStart, odometerEnd, purpose, departedAt, returnedAt }) {
-  if (!driverName || odometerStart == null) {
-    throw httpError('driverName and odometerStart are required', 400);
+async function logTrip(user, tripId, { odometerStart, odometerEnd, purpose, departedAt, returnedAt }) {
+  if (odometerStart == null) {
+    throw httpError('odometerStart is required', 400);
   }
   if (odometerEnd != null && odometerEnd < odometerStart) {
     throw httpError('odometerEnd cannot be less than odometerStart', 400);
@@ -412,7 +446,6 @@ async function logTrip(user, tripId, { driverName, odometerStart, odometerEnd, p
     trip: tripId,
     bus: trip.resource._id,
     route: trip.route._id,
-    driverName,
     odometerStart,
     odometerEnd,
     purpose,
@@ -450,7 +483,7 @@ async function scheduleMaintenance(user, busId, { type, description, scheduledDa
     await bus.save();
   }
 
-  notifyMaintenanceDue(bus, { ...log.toObject(), type });
+  await notifyMaintenanceDue(bus, { ...log.toObject(), type });
   return log;
 }
 

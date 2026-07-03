@@ -21,7 +21,8 @@ const {
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
-const { toCSV } = require('../../utils/csv');
+const { sendCsv } = require('../../utils/csv');
+const { streamTablePdf } = require('../../utils/pdf');
 
 /* ── Subject & enrollment management ─────────────────────────────────────── */
 
@@ -152,28 +153,35 @@ async function getAttendanceReportStats(req, res, next) {
     const { subjectId } = req.query;
     const format = (req.query.format || 'json').toLowerCase();
 
-    if (!['json', 'csv'].includes(format)) {
-      return sendError(res, 'format must be one of: json, csv', 400);
+    if (!['json', 'csv', 'pdf'].includes(format)) {
+      return sendError(res, 'format must be one of: json, csv, pdf', 400);
     }
 
     const report = await getAttendanceReport(req.user, { subjectId });
 
-    if (format === 'csv') {
-      const csv = toCSV(report.rows, [
-        { label: 'Subject', value: (r) => r.subjectName },
-        { label: 'Student ID', value: (r) => r.studentId },
-        { label: 'Student Name', value: (r) => r.fullName },
-        { label: 'Total Sessions', value: (r) => r.total },
-        { label: 'Present', value: (r) => r.present },
-        { label: 'Late', value: (r) => r.late },
-        { label: 'Absent', value: (r) => r.absent },
-        { label: 'Attendance %', value: (r) => r.percent },
-        { label: 'Below Minimum', value: (r) => (r.belowMinimum ? 'YES' : 'NO') },
-      ]);
+    const columns = [
+      { label: 'Subject', value: (r) => r.subjectName },
+      { label: 'Student ID', value: (r) => r.studentId },
+      { label: 'Student Name', value: (r) => r.fullName },
+      { label: 'Total Sessions', value: (r) => r.total },
+      { label: 'Present', value: (r) => r.present },
+      { label: 'Late', value: (r) => r.late },
+      { label: 'Absent', value: (r) => r.absent },
+      { label: 'Attendance %', value: (r) => r.percent },
+      { label: 'Below Minimum', value: (r) => (r.belowMinimum ? 'YES' : 'NO') },
+    ];
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename="attendance-report.csv"');
-      return res.status(200).send(csv);
+    if (format === 'csv') {
+      return sendCsv(res, 'attendance-report.csv', report.rows, columns);
+    }
+
+    if (format === 'pdf') {
+      return streamTablePdf(res, {
+        title: 'Attendance Report',
+        filename: 'attendance-report.pdf',
+        columns,
+        rows: report.rows,
+      });
     }
 
     return sendSuccess(res, report, 'Attendance report generated');

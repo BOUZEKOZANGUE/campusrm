@@ -2,7 +2,9 @@
 
 const Resource = require('../../models/Resource');
 const LibraryTransaction = require('../../models/LibraryTransaction');
+const Booking = require('../../models/Booking');
 const User = require('../../models/User');
+const { notify, notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const BORROW_LIMITS = {
   STUDENT: 5,
@@ -179,6 +181,145 @@ async function borrowBook(userId, bookId, processedBy = null) {
   return transaction;
 }
 
+/* ── Borrow request & approval flow ──────────────────────────────────────── */
+
+/** Notifies the book's manager (or every LIBRARIAN/ADMIN) that a request is pending approval. */
+async function notifyLibrarian(booking) {
+  const [resource, requester] = await Promise.all([
+    Resource.findById(booking.resource).select('name managedBy'),
+    User.findById(booking.createdBy).select('fullName'),
+  ]);
+
+  await notifyResourceManagerOrRole(resource, ['LIBRARIAN'], {
+    title: 'New book borrow request',
+    message: `${requester?.fullName ?? 'A user'} requested to borrow "${resource?.name ?? 'a book'}" — pending your approval.`,
+    type: 'LIBRARY_REQUEST_PENDING',
+    entityType: 'Booking',
+    entityId: booking._id,
+  });
+}
+
+/**
+ * Records a student/faculty/staff request to borrow a book: when they plan to
+ * come collect it, the last date they can still come collect it, and why they
+ * need it. Creates a PENDING Booking for the librarian to review — no copy is
+ * reserved until the request is approved.
+ */
+async function requestBorrow(bookId, userId, { pickupDate, pickupDeadline, purpose }) {
+  if (!pickupDate || !pickupDeadline) throw httpError('pickupDate and pickupDeadline are required', 400);
+  if (!purpose) throw httpError('purpose is required', 400);
+
+  const pickup = new Date(pickupDate);
+  const deadline = new Date(pickupDeadline);
+  if (Number.isNaN(pickup.getTime()) || Number.isNaN(deadline.getTime())) {
+    throw httpError('pickupDate and pickupDeadline must be valid dates', 400);
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (pickup < today) throw httpError('pickupDate cannot be in the past', 400);
+  if (deadline < pickup) throw httpError('pickupDeadline must be on or after pickupDate', 400);
+
+  const book = await Resource.findOne({ _id: bookId, type: 'OTHER' });
+  if (!book) throw httpError('Book not found', 404);
+  if (book.status === 'RETIRED') throw httpError('Book is retired', 400);
+
+  const requester = await User.findById(userId);
+  if (!requester) throw httpError('User not found', 404);
+
+  const limit = BORROW_LIMITS[requester.role] || 0;
+  if (limit > 0) {
+    const activeCount = await LibraryTransaction.countDocuments({
+      user: userId,
+      status: { $in: ACTIVE_STATUSES },
+    });
+    if (activeCount >= limit) {
+      throw httpError(`Borrow limit reached (${limit} items)`, 400);
+    }
+  }
+
+  return Booking.create({
+    resource: bookId,
+    createdBy: userId,
+    startTime: pickup,
+    endTime: deadline,
+    purpose,
+    status: 'PENDING',
+  });
+}
+
+async function getBookBookingOrThrow(bookingId) {
+  const booking = await Booking.findById(bookingId).populate('resource');
+  if (!booking || !booking.resource || booking.resource.type !== 'OTHER') {
+    throw httpError('Book request not found', 404);
+  }
+  return booking;
+}
+
+/**
+ * Librarian/Admin: approves a PENDING borrow request. This performs the same
+ * availability/limit checks and bookkeeping as an immediate borrow, since
+ * approval happens at the moment the book is actually handed over.
+ */
+async function approveBorrowRequest(bookingId, approverId) {
+  const booking = await getBookBookingOrThrow(bookingId);
+  if (booking.status !== 'PENDING') {
+    throw httpError(`Cannot approve a request with status ${booking.status}`, 400);
+  }
+
+  const transaction = await borrowBook(booking.createdBy, booking.resource._id, approverId);
+
+  booking.status = 'COMPLETED';
+  booking.approvedBy = approverId;
+  await booking.save();
+
+  await notify(booking.createdBy, {
+    title: 'Book request approved',
+    message: `Your request for "${booking.resource.name}" has been approved. Please collect it by ${booking.endTime.toDateString()}.`,
+    type: 'LIBRARY_REQUEST_APPROVED',
+    entityType: 'LibraryTransaction',
+    entityId: transaction._id,
+  });
+
+  return { booking, transaction };
+}
+
+/**
+ * Librarian/Admin: rejects a PENDING borrow request with a required reason.
+ */
+async function rejectBorrowRequest(bookingId, approverId, reason) {
+  const booking = await getBookBookingOrThrow(bookingId);
+  if (booking.status !== 'PENDING') {
+    throw httpError(`Cannot reject a request with status ${booking.status}`, 400);
+  }
+  booking.status = 'REJECTED';
+  booking.approvedBy = approverId;
+  booking.notes = reason;
+  await booking.save();
+
+  await notify(booking.createdBy, {
+    title: 'Book request rejected',
+    message: `Your request for "${booking.resource.name}" was rejected: ${reason}`,
+    type: 'LIBRARY_REQUEST_REJECTED',
+    entityType: 'Booking',
+    entityId: booking._id,
+  });
+
+  return booking;
+}
+
+/**
+ * Returns the logged-in user's own book requests and their statuses.
+ */
+async function getMyBookRequests(userId) {
+  const bookings = await Booking.find({ createdBy: userId })
+    .populate('resource', 'name type location')
+    .sort({ createdAt: -1 })
+    .lean();
+
+  return bookings.filter((b) => b.resource && b.resource.type === 'OTHER');
+}
+
 async function returnBook(transactionId, conditionAtReturn, processedBy) {
   const transaction = await LibraryTransaction.findById(transactionId);
   if (!transaction) throw httpError('Transaction not found', 404);
@@ -223,19 +364,26 @@ async function getUserBooks(userId) {
 
 /**
  * Marks ACTIVE transactions past their dueDate as OVERDUE, then suspends
- * (isActive = false) any user whose total OVERDUE count meets/exceeds threshold.
+ * (status = BLOCKED) any user whose total OVERDUE count meets/exceeds threshold.
  */
 async function processOverdueTransactions(threshold = 3) {
   const newlyOverdue = await LibraryTransaction.find({
     status: 'ACTIVE',
     dueDate: { $lt: new Date() },
-  });
+  }).populate('book', 'name');
 
   const affectedUserIds = new Set();
   for (const tx of newlyOverdue) {
     tx.status = 'OVERDUE';
     await tx.save();
     affectedUserIds.add(tx.user.toString());
+    await notify(tx.user, {
+      title: 'Library item overdue',
+      message: `"${tx.book?.name ?? 'A borrowed item'}" is overdue. Please return it as soon as possible.`,
+      type: 'LIBRARY_OVERDUE',
+      entityType: 'LibraryTransaction',
+      entityId: tx._id,
+    });
   }
 
   const suspendedUsers = [];
@@ -247,10 +395,18 @@ async function processOverdueTransactions(threshold = 3) {
 
     if (totalOverdue >= threshold) {
       const user = await User.findById(userId);
-      if (user && user.isActive) {
+      if (user && user.status === 'ACTIVE') {
+        user.status = 'BLOCKED';
         user.isActive = false;
         await user.save();
         suspendedUsers.push(userId);
+        await notify(userId, {
+          title: 'Account blocked',
+          message: `Your account has been blocked due to ${totalOverdue} overdue library items. Return them and contact an administrator to be unblocked.`,
+          type: 'USER_BLOCKED_OVERDUE',
+          entityType: 'User',
+          entityId: userId,
+        });
       }
     }
   }
@@ -303,6 +459,11 @@ module.exports = {
   searchBooks,
   getBookById,
   borrowBook,
+  notifyLibrarian,
+  requestBorrow,
+  approveBorrowRequest,
+  rejectBorrowRequest,
+  getMyBookRequests,
   returnBook,
   getUserBooks,
   processOverdueTransactions,

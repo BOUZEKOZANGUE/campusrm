@@ -7,6 +7,7 @@ import { createRoute, getRoutes, removeRoute, updateRoute, type RouteItem, type 
 import { Badge, Button, EmptyState, ErrorState, Input, Modal, Spinner, Table, type Column } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { toast } from '@/store/toast';
+import { useAuthStore } from '@/store/auth';
 
 function splitList(value?: string): string[] | undefined {
   if (!value) return undefined;
@@ -112,6 +113,7 @@ export function BusRoutesPage() {
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<RouteItem | null>(null);
+  const canEdit = useAuthStore((state) => state.user?.role) === 'BUS_MANAGER';
 
   const query = useQuery({ queryKey: ['bus', 'routes'], queryFn: getRoutes });
   const routes = query.data?.data ?? [];
@@ -161,6 +163,33 @@ export function BusRoutesPage() {
     removeMutation.mutate(route._id);
   }
 
+  const actionColumn: Column<RouteItem> = {
+    header: 'Actions',
+    accessor: (r) => (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setEditingRoute(r);
+            setFormOpen(true);
+          }}
+        >
+          Edit
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => handleDeactivate(r)}
+          disabled={!r.isActive}
+          isLoading={removeMutation.isPending && removeMutation.variables === r._id}
+        >
+          Deactivate
+        </Button>
+      </div>
+    ),
+  };
+
   const columns: Column<RouteItem>[] = [
     { header: 'Name', accessor: (r) => r.name },
     { header: 'Origin', accessor: (r) => r.origin },
@@ -171,32 +200,7 @@ export function BusRoutesPage() {
       header: 'Status',
       accessor: (r) => <Badge color={r.isActive ? 'green' : 'gray'}>{r.isActive ? 'Active' : 'Inactive'}</Badge>,
     },
-    {
-      header: 'Actions',
-      accessor: (r) => (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              setEditingRoute(r);
-              setFormOpen(true);
-            }}
-          >
-            Edit
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => handleDeactivate(r)}
-            disabled={!r.isActive}
-            isLoading={removeMutation.isPending && removeMutation.variables === r._id}
-          >
-            Deactivate
-          </Button>
-        </div>
-      ),
-    },
+    ...(canEdit ? [actionColumn] : []),
   ];
 
   return (
@@ -206,14 +210,16 @@ export function BusRoutesPage() {
           <h1 className="text-xl font-semibold text-gray-900">Bus Routes</h1>
           <p className="text-sm text-gray-500">Manage routes used when scheduling trips.</p>
         </div>
-        <Button
-          onClick={() => {
-            setEditingRoute(null);
-            setFormOpen(true);
-          }}
-        >
-          Add Route
-        </Button>
+        {canEdit && (
+          <Button
+            onClick={() => {
+              setEditingRoute(null);
+              setFormOpen(true);
+            }}
+          >
+            Add Route
+          </Button>
+        )}
       </div>
 
       {query.isLoading ? (

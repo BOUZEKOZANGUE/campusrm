@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getOccupancyReport, type OccupancyRow } from '@/api/bus';
-import { fetchCsv } from '@/utils/csv';
+import { fetchCsv, fetchPdf } from '@/utils/csv';
 import { Badge, Button, Input, Spinner, ErrorState, EmptyState, Table, type Column } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { RESOURCE_STATUS_COLOR } from '@/utils/status';
@@ -18,7 +18,8 @@ export function BusOccupancyReportPage() {
   const [from, setFrom] = useState(isoDate(THIRTY_DAYS_AGO));
   const [to, setTo] = useState(isoDate(TODAY));
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
-  const [isExporting, setIsExporting] = useState(false);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const query = useQuery({
     queryKey: ['bus', 'reports', 'occupancy', range],
@@ -40,13 +41,28 @@ export function BusOccupancyReportPage() {
       toast.error('Select both a start and end date.');
       return;
     }
-    setIsExporting(true);
+    setIsExportingCsv(true);
     try {
-      await fetchCsv('/bus/reports/occupancy', { from, to, format: 'csv' });
+      await fetchCsv('/bus/reports/occupancy', { from, to });
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
     } finally {
-      setIsExporting(false);
+      setIsExportingCsv(false);
+    }
+  }
+
+  async function handleExportPdf() {
+    if (!from || !to) {
+      toast.error('Select both a start and end date.');
+      return;
+    }
+    setIsExportingPdf(true);
+    try {
+      await fetchPdf('/bus/reports/occupancy', { from, to });
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Unable to export the report.');
+    } finally {
+      setIsExportingPdf(false);
     }
   }
 
@@ -85,8 +101,11 @@ export function BusOccupancyReportPage() {
         <Button type="submit" isLoading={query.isFetching}>
           Generate Report
         </Button>
-        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExporting}>
+        <Button type="button" variant="secondary" onClick={() => void handleExportCsv()} isLoading={isExportingCsv}>
           Export CSV
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => void handleExportPdf()} isLoading={isExportingPdf}>
+          Export PDF
         </Button>
       </form>
 

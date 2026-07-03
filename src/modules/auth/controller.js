@@ -91,6 +91,10 @@ async function login(req, res, next) {
     }
 
     if (!user.isActive) {
+      if (user.status === 'BLOCKED') {
+        await logAction(user._id, 'LOGIN_BLOCKED_ACCOUNT', 'User', user._id, { email }, req.ip);
+        return sendError(res, 'Your account has been blocked. Contact an administrator.', 403);
+      }
       await logAction(user._id, 'LOGIN_BLOCKED_PENDING', 'User', user._id, { email }, req.ip);
       return sendError(res, 'Your account is awaiting administrator approval.', 403);
     }

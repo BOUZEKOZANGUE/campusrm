@@ -23,11 +23,6 @@ const tripLogSchema = new mongoose.Schema(
       ref: 'Route',
       required: [true, 'Route is required'],
     },
-    driverName: {
-      type: String,
-      required: [true, 'Driver name is required'],
-      trim: true,
-    },
     odometerStart: {
       type: Number,
       required: [true, 'Odometer start reading is required'],

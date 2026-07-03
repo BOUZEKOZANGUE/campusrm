@@ -31,6 +31,7 @@ import {
 import { ApiError } from '@/types/api';
 import { RESOURCE_STATUS_COLOR } from '@/utils/status';
 import { toast } from '@/store/toast';
+import { useAuthStore } from '@/store/auth';
 
 const PRIORITY_OPTIONS: SelectOption[] = [
   { value: 'LOW', label: 'Low' },
@@ -208,6 +209,7 @@ export function BusFleetPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingBus, setEditingBus] = useState<Bus | null>(null);
   const [maintenanceBus, setMaintenanceBus] = useState<Bus | null>(null);
+  const canEdit = useAuthStore((state) => state.user?.role) === 'BUS_MANAGER';
 
   const query = useQuery({ queryKey: ['bus', 'buses'], queryFn: getBuses });
   const buses = query.data?.data ?? [];
@@ -282,6 +284,36 @@ export function BusFleetPage() {
     retireMutation.mutate(bus._id);
   }
 
+  const actionColumn: Column<Bus> = {
+    header: 'Actions',
+    accessor: (b) => (
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            setEditingBus(b);
+            setFormOpen(true);
+          }}
+        >
+          Edit
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => setMaintenanceBus(b)} disabled={b.status === 'RETIRED'}>
+          Maintenance
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => handleRetire(b)}
+          disabled={b.status === 'RETIRED'}
+          isLoading={retireMutation.isPending && retireMutation.variables === b._id}
+        >
+          Retire
+        </Button>
+      </div>
+    ),
+  };
+
   const columns: Column<Bus>[] = [
     { header: 'Name', accessor: (b) => b.name },
     { header: 'Capacity', accessor: (b) => b.capacity ?? '—' },
@@ -290,35 +322,7 @@ export function BusFleetPage() {
       header: 'Status',
       accessor: (b) => <Badge color={RESOURCE_STATUS_COLOR[b.status] ?? 'gray'}>{b.status}</Badge>,
     },
-    {
-      header: 'Actions',
-      accessor: (b) => (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              setEditingBus(b);
-              setFormOpen(true);
-            }}
-          >
-            Edit
-          </Button>
-          <Button size="sm" variant="secondary" onClick={() => setMaintenanceBus(b)} disabled={b.status === 'RETIRED'}>
-            Maintenance
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => handleRetire(b)}
-            disabled={b.status === 'RETIRED'}
-            isLoading={retireMutation.isPending && retireMutation.variables === b._id}
-          >
-            Retire
-          </Button>
-        </div>
-      ),
-    },
+    ...(canEdit ? [actionColumn] : []),
   ];
 
   return (
@@ -328,14 +332,16 @@ export function BusFleetPage() {
           <h1 className="text-xl font-semibold text-gray-900">Bus Fleet</h1>
           <p className="text-sm text-gray-500">Manage buses, and schedule or complete maintenance.</p>
         </div>
-        <Button
-          onClick={() => {
-            setEditingBus(null);
-            setFormOpen(true);
-          }}
-        >
-          Add Bus
-        </Button>
+        {canEdit && (
+          <Button
+            onClick={() => {
+              setEditingBus(null);
+              setFormOpen(true);
+            }}
+          >
+            Add Bus
+          </Button>
+        )}
       </div>
 
       {query.isLoading ? (
@@ -353,7 +359,7 @@ export function BusFleetPage() {
         <Table columns={columns} data={buses} rowKey={(b) => b._id} />
       )}
 
-      <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200">
+      {canEdit && <div className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-gray-200">
         <h2 className="text-base font-semibold text-gray-900">Complete Maintenance</h2>
         <p className="mt-1 text-sm text-gray-500">
           Enter the maintenance log ID shown when the maintenance was scheduled to mark it resolved.
@@ -382,7 +388,7 @@ export function BusFleetPage() {
             Mark Resolved
           </Button>
         </form>
-      </div>
+      </div>}
 
       <BusFormModal
         isOpen={formOpen}

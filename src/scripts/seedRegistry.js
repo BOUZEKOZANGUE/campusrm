@@ -44,6 +44,16 @@ const ENTRIES = [
   { schoolId: 'FAC2024001', name: 'William Scott',      email: 'william.scott@campus.edu',     role: 'FACULTY',           department: 'Computer Science' },
   { schoolId: 'FAC2024002', name: 'Xena Green',         email: 'xena.green@campus.edu',        role: 'FACULTY',           department: 'Engineering' },
   { schoolId: 'FAC2024003', name: 'Yolanda Adams',      email: 'yolanda.adams@campus.edu',     role: 'FACULTY',           department: 'Mathematics' },
+
+  // ── Accounts created by seed.js (sample resource data) ──────────────────
+  { schoolId: 'MGR2024LAB02', name: 'Samuel Etoundi',   email: 'samuel.etoundi@campus.edu',    role: 'LAB_MANAGER',       department: 'Facilities & Labs' },
+  { schoolId: 'MGR2024EQP02', name: 'Brenda Fokou',     email: 'brenda.fokou@campus.edu',      role: 'EQUIPMENT_MANAGER', department: 'Facilities & Equipment' },
+  { schoolId: 'FAC2024004',   name: 'Grace Mballa',     email: 'grace.mballa@campus.edu',      role: 'FACULTY',           department: 'Computer Engineering' },
+  { schoolId: 'STU2024016',   name: 'Aisha Tchamba',    email: 'aisha.tchamba@campus.edu',     role: 'STUDENT',           department: 'Computer Engineering' },
+  { schoolId: 'STU2024017',   name: 'Kevin Nguemo',     email: 'kevin.nguemo@campus.edu',      role: 'STUDENT',           department: 'Electrical Engineering' },
+  { schoolId: 'STU2024018',   name: 'Linda Asong',      email: 'linda.asong@campus.edu',       role: 'STUDENT',           department: 'Civil Engineering' },
+  { schoolId: 'STU2024019',   name: 'Marc Eposi',       email: 'marc.eposi@campus.edu',        role: 'STUDENT',           department: 'Computer Engineering' },
+  { schoolId: 'STU2024020',   name: 'Sandra Bawak',     email: 'sandra.bawak@campus.edu',      role: 'STUDENT',           department: 'Business Informatics' },
 ];
 
 async function seed() {

@@ -28,6 +28,8 @@ export interface RoleCount {
   count: number;
 }
 
+export type UserAccountStatus = 'PENDING' | 'ACTIVE' | 'BLOCKED';
+
 /** A user account as returned by the admin user-management endpoints. */
 export interface AdminUser {
   _id: string;
@@ -38,10 +40,11 @@ export interface AdminUser {
   department?: string;
   phone?: string;
   isActive: boolean;
+  status: UserAccountStatus;
   createdAt: string;
 }
 
-export type AccountStatus = 'PENDING' | 'ACTIVE' | 'ALL';
+export type AccountStatus = UserAccountStatus | 'ALL';
 
 export interface GetUsersParams {
   status?: AccountStatus;
@@ -50,17 +53,14 @@ export interface GetUsersParams {
   limit?: number;
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /admin/stats */
 export function getAdminStats() {
   return request<AdminStats>({ method: 'GET', url: '/admin/stats' });
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /admin/activity */
 export function getRecentActivity() {
   return request<ActivityItem[]>({ method: 'GET', url: '/admin/activity' });
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /admin/audit-flags */
 export function getAuditFlags() {
   return request<AuditFlag[]>({ method: 'GET', url: '/admin/audit-flags' });
 }
@@ -84,6 +84,21 @@ export function rejectUser(userId: string) {
   return request<null>({ method: 'PATCH', url: `/admin/users/${userId}/reject` });
 }
 
+/** Blocks an active account, revoking login access without deleting it. */
+export function blockUser(userId: string) {
+  return request<AdminUser>({ method: 'PATCH', url: `/admin/users/${userId}/block` });
+}
+
+/** Restores login access for a previously blocked account. */
+export function unblockUser(userId: string) {
+  return request<AdminUser>({ method: 'PATCH', url: `/admin/users/${userId}/unblock` });
+}
+
+/** Permanently deletes an account. Fails if it has open bookings or unreturned items. */
+export function deleteUser(userId: string) {
+  return request<null>({ method: 'DELETE', url: `/admin/users/${userId}` });
+}
+
 export interface RegistryEntry {
   _id: string;
   schoolId: string;
@@ -103,6 +118,7 @@ export interface BadgeCounts {
   pendingUsers?: number;
   pendingLabBookings?: number;
   pendingEquipmentRequests?: number;
+  pendingLibraryRequests?: number;
 }
 
 /** Returns pending-action counts for sidebar notification badges. */
@@ -133,4 +149,40 @@ export interface AuditLogParams {
 
 export function getAuditLog(params: AuditLogParams = {}) {
   return request<AuditLogEntry[]>({ method: 'GET', url: '/admin/audit-log', params });
+}
+
+export type ResourceType = 'ROOM' | 'EQUIPMENT' | 'LAB' | 'BUS' | 'OTHER';
+export type ResourceStatus = 'AVAILABLE' | 'BOOKED' | 'CHECKED_OUT' | 'MAINTENANCE' | 'RETIRED';
+export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' | 'REJECTED' | 'DELAYED';
+
+export interface BookingsByStatusEntry {
+  status: BookingStatus;
+  resourceType: ResourceType;
+  count: number;
+}
+
+export interface ResourceStatusEntry {
+  type: ResourceType;
+  status: ResourceStatus;
+  count: number;
+}
+
+export interface ActivityTrendPoint {
+  date: string;
+  count: number;
+}
+
+export interface DashboardCharts {
+  bookingsByStatus: BookingsByStatusEntry[];
+  resourceStatus: ResourceStatusEntry[];
+  activityTrend: ActivityTrendPoint[];
+}
+
+/** Aggregated datasets for the admin dashboard's charts. trendDays clamps to [7, 60], default 14. */
+export function getDashboardCharts(trendDays?: number) {
+  return request<DashboardCharts>({
+    method: 'GET',
+    url: '/admin/dashboard-charts',
+    params: trendDays ? { trendDays } : {},
+  });
 }

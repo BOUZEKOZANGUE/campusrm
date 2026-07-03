@@ -1,11 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { getAdminStats, getRecentActivity, getAuditFlags, getUsersByRole } from '@/api/admin';
+import { getAdminStats, getRecentActivity, getAuditFlags, getUsersByRole, getDashboardCharts } from '@/api/admin';
 import { getOverdueEquipmentCheckouts } from '@/api/equipment';
 import { POLL_INTERVAL_MS } from '@/lib/queryClient';
 import { Badge, Spinner, ErrorState, StatCard } from '@/components/ui';
 import { DashboardCard } from '@/components/dashboard/DashboardCard';
 import { QueryList } from '@/components/dashboard/QueryList';
 import { QuickActionLink } from '@/components/dashboard/QuickActionLink';
+import {
+  ActivityTrendChart,
+  BookingsByStatusChart,
+  ResourceStatusChart,
+  UsersByRolePieChart,
+} from '@/components/charts/DashboardCharts';
 import { useAuthStore } from '@/store/auth';
 import { ROLE_LABELS } from '@/constants/roles';
 import { ApiError } from '@/types/api';
@@ -26,6 +32,7 @@ export function AdminDashboard() {
     refetchInterval: POLL_INTERVAL_MS,
   });
   const usersByRoleQuery = useQuery({ queryKey: ['admin', 'users-by-role'], queryFn: getUsersByRole });
+  const chartsQuery = useQuery({ queryKey: ['admin', 'dashboard-charts'], queryFn: () => getDashboardCharts() });
   const maintenanceQuery = useQuery({
     queryKey: ['equipment', 'overdue'],
     queryFn: getOverdueEquipmentCheckouts,
@@ -33,6 +40,7 @@ export function AdminDashboard() {
   });
 
   const stats = statsQuery.data?.data;
+  const charts = chartsQuery.data?.data;
 
   return (
     <div className="flex flex-col gap-6">
@@ -60,6 +68,78 @@ export function AdminDashboard() {
           <StatCard label="Overdue Items" value={stats?.overdueItems ?? 0} icon="exclamation" accent="red" />
         </div>
       )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <DashboardCard title="Booking Activity (last 14 days)">
+          {chartsQuery.isLoading ? (
+            <div className="flex justify-center py-10">
+              <Spinner />
+            </div>
+          ) : chartsQuery.isError ? (
+            <ErrorState
+              message={chartsQuery.error instanceof ApiError ? chartsQuery.error.message : 'Unable to load chart data.'}
+              onRetry={() => void chartsQuery.refetch()}
+            />
+          ) : (
+            <ActivityTrendChart data={charts?.activityTrend ?? []} />
+          )}
+        </DashboardCard>
+
+        <DashboardCard title="Bookings by Status">
+          {chartsQuery.isLoading ? (
+            <div className="flex justify-center py-10">
+              <Spinner />
+            </div>
+          ) : chartsQuery.isError ? (
+            <ErrorState
+              message={chartsQuery.error instanceof ApiError ? chartsQuery.error.message : 'Unable to load chart data.'}
+              onRetry={() => void chartsQuery.refetch()}
+            />
+          ) : (
+            <BookingsByStatusChart data={charts?.bookingsByStatus ?? []} />
+          )}
+        </DashboardCard>
+
+        <DashboardCard title="Resource Availability">
+          {chartsQuery.isLoading ? (
+            <div className="flex justify-center py-10">
+              <Spinner />
+            </div>
+          ) : chartsQuery.isError ? (
+            <ErrorState
+              message={chartsQuery.error instanceof ApiError ? chartsQuery.error.message : 'Unable to load chart data.'}
+              onRetry={() => void chartsQuery.refetch()}
+            />
+          ) : (
+            <ResourceStatusChart data={charts?.resourceStatus ?? []} />
+          )}
+        </DashboardCard>
+
+        <DashboardCard title="Users by Role">
+          <QueryList
+            isLoading={usersByRoleQuery.isLoading}
+            isError={usersByRoleQuery.isError}
+            error={usersByRoleQuery.error}
+            data={usersByRoleQuery.data?.data}
+            onRetry={() => void usersByRoleQuery.refetch()}
+            emptyTitle="No user data"
+          >
+            {(items) => (
+              <>
+                <UsersByRolePieChart data={items} />
+                <ul className="mt-2 flex flex-col gap-2">
+                  {items.map((entry) => (
+                    <li key={entry.role} className="flex items-center justify-between text-sm">
+                      <span className="text-gray-700">{ROLE_LABELS[entry.role]}</span>
+                      <Badge>{entry.count}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </QueryList>
+        </DashboardCard>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">

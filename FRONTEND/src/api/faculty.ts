@@ -7,7 +7,6 @@ export interface FacultyStats {
   unreadNotifications: number;
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /faculty/stats */
 export function getFacultyStats() {
   return request<FacultyStats>({ method: 'GET', url: '/faculty/stats' });
 }

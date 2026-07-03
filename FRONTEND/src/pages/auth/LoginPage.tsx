@@ -8,7 +8,12 @@ import { ApiError } from '@/types/api';
 import { Button, Input, Icon } from '@/components/ui';
 import { toast } from '@/store/toast';
 
-export function LoginPage() {
+interface LoginPageProps {
+  /** When provided (e.g. rendered inside AuthModal), used instead of navigating to /register. */
+  onSwitchToRegister?: () => void;
+}
+
+export function LoginPage({ onSwitchToRegister }: LoginPageProps = {}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -43,6 +48,9 @@ export function LoginPage() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
       <div>
+        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary-50">
+          <Icon name="user-circle" className="h-6 w-6 text-primary-600" />
+        </div>
         <h2 className="text-2xl font-bold text-gray-900">Welcome Back</h2>
         <p className="mt-1 text-sm text-gray-500">Sign in to your institutional account</p>
       </div>
@@ -96,9 +104,19 @@ export function LoginPage() {
 
       <p className="text-center text-sm text-gray-500">
         Don't have an account?{' '}
-        <Link to="/register" className="font-medium text-primary-600 hover:text-primary-700">
-          Register
-        </Link>
+        {onSwitchToRegister ? (
+          <button
+            type="button"
+            onClick={onSwitchToRegister}
+            className="font-medium text-primary-600 hover:text-primary-700"
+          >
+            Register
+          </button>
+        ) : (
+          <Link to="/register" className="font-medium text-primary-600 hover:text-primary-700">
+            Register
+          </Link>
+        )}
       </p>
 
       <p className="text-center text-xs text-gray-400">

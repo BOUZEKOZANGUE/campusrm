@@ -1,11 +1,33 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getBook, borrowBook } from '@/api/library';
-import { Badge, Spinner, ErrorState, Button } from '@/components/ui';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { getBook, requestBorrowBook } from '@/api/library';
+import { Badge, Spinner, ErrorState, Button, Input } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { RESOURCE_STATUS_COLOR, BOOK_STATUS_LABEL } from '@/utils/status';
+import { toDateInputValue } from '@/utils/date';
 import { useAuthStore } from '@/store/auth';
 import { toast } from '@/store/toast';
+
+const requestFormSchema = z
+  .object({
+    pickupDate: z.string().min(1, 'Pickup date is required'),
+    pickupDeadline: z.string().min(1, 'Last pickup date is required'),
+    purpose: z.string().trim().min(1, 'Please tell the librarian why you need this book'),
+  })
+  .refine((values) => values.pickupDeadline >= values.pickupDate, {
+    message: 'The last pickup date must be on or after the pickup date',
+    path: ['pickupDeadline'],
+  });
+
+type RequestFormValues = z.infer<typeof requestFormSchema>;
+
+function defaultRequestValues(): RequestFormValues {
+  const today = toDateInputValue(new Date());
+  return { pickupDate: today, pickupDeadline: today, purpose: '' };
+}
 
 export function BookDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -19,15 +41,23 @@ export function BookDetailPage() {
     enabled: !!id,
   });
 
-  const borrowMutation = useMutation({
-    mutationFn: () => borrowBook(id!),
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<RequestFormValues>({ resolver: zodResolver(requestFormSchema), defaultValues: defaultRequestValues() });
+
+  const requestMutation = useMutation({
+    mutationFn: (values: RequestFormValues) => requestBorrowBook(id!, values),
     onSuccess: () => {
-      toast.success('Book borrowed successfully.');
+      toast.success('Request submitted — pending librarian approval.');
+      reset(defaultRequestValues());
       void queryClient.invalidateQueries({ queryKey: ['library', 'books'] });
-      void queryClient.invalidateQueries({ queryKey: ['library', 'my-books'] });
+      void queryClient.invalidateQueries({ queryKey: ['library', 'requests', 'me'] });
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Unable to borrow this book.');
+      toast.error(err instanceof ApiError ? err.message : 'Unable to submit this request.');
     },
   });
 
@@ -50,7 +80,8 @@ export function BookDetailPage() {
 
   const book = query.data.data;
   const canBorrow = hasRole('STUDENT', 'FACULTY', 'STAFF');
-  const isUnavailable = book.status === 'RETIRED' || (book.availableCopies ?? 0) <= 0;
+  const isRetired = book.status === 'RETIRED';
+  const hasNoCopiesNow = (book.availableCopies ?? 0) <= 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -112,10 +143,55 @@ export function BookDetailPage() {
         )}
 
         {canBorrow && (
-          <div className="mt-6">
-            <Button onClick={() => borrowMutation.mutate()} isLoading={borrowMutation.isPending} disabled={isUnavailable}>
-              {isUnavailable ? 'Unavailable' : 'Borrow this book'}
-            </Button>
+          <div className="mt-6 border-t border-gray-100 pt-6">
+            <h2 className="text-sm font-semibold text-gray-900">Request to borrow this book</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              Tell the librarian when you plan to come get it — your request will be reviewed before it's approved.
+            </p>
+
+            {isRetired ? (
+              <p className="mt-4 text-sm text-gray-500">This book is retired and cannot be requested.</p>
+            ) : (
+              <>
+                {hasNoCopiesNow && (
+                  <p className="mt-4 text-sm text-yellow-700">
+                    No copies are available right now, but you can still submit a request — the librarian will review it as
+                    copies become available.
+                  </p>
+                )}
+                <form
+                  onSubmit={handleSubmit((values) => requestMutation.mutate(values))}
+                  className="mt-4 flex flex-col gap-4"
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      type="date"
+                      label="When will you come pick it up?"
+                      min={toDateInputValue(new Date())}
+                      error={errors.pickupDate?.message}
+                      {...register('pickupDate')}
+                    />
+                    <Input
+                      type="date"
+                      label="After which date can you no longer come get it?"
+                      error={errors.pickupDeadline?.message}
+                      {...register('pickupDeadline')}
+                    />
+                  </div>
+                  <Input
+                    label="Why do you need this book?"
+                    placeholder="e.g. Required reading for CS301 term project"
+                    error={errors.purpose?.message}
+                    {...register('purpose')}
+                  />
+                  <div>
+                    <Button type="submit" isLoading={requestMutation.isPending}>
+                      Submit request
+                    </Button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         )}
       </div>
