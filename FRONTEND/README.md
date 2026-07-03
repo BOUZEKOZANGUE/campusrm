@@ -23,9 +23,7 @@ export default defineConfig([
     extends: [
       // Other configs...
 
-      // THE LAST CONFIG
-    
-
+      
       // Remove tseslint.configs.recommended and replace with this
       tseslint.configs.recommendedTypeChecked,
       // Alternatively, use this for stricter rules
