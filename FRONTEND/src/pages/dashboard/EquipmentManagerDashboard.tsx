@@ -58,7 +58,8 @@ export function EquipmentManagerDashboard() {
             <div className="flex flex-col gap-2">
               <QuickActionLink to="/equipment" icon="cpu" label="Equipment" />
               <QuickActionLink to="/equipment/approvals" icon="clipboard" label="Equipment Approvals" />
-              <QuickActionLink to="/equipment/checkout" icon="cpu" label="Equipment Checkout" />
+              <QuickActionLink to="/equipment/returns" icon="clipboard" label="Return Requests" />
+              <QuickActionLink to="/equipment/users" icon="users" label="Equipment Users" />
               <QuickActionLink to="/equipment/reports/usage" icon="chart" label="Usage Report" />
             </div>
           </DashboardCard>

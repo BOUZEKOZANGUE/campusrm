@@ -22,6 +22,8 @@ import { BookDetailPage } from '@/pages/library/BookDetailPage';
 import { MyBooksPage } from '@/pages/library/MyBooksPage';
 import { MyBookRequestsPage } from '@/pages/library/MyBookRequestsPage';
 import { LibraryApprovalsPage } from '@/pages/library/LibraryApprovalsPage';
+import { LibraryReturnsPage } from '@/pages/library/LibraryReturnsPage';
+import { LibraryUsersPage } from '@/pages/library/LibraryUsersPage';
 import { ManageBooksPage } from '@/pages/library/ManageBooksPage';
 import { CirculationReportPage } from '@/pages/library/CirculationReportPage';
 import { LabsListPage } from '@/pages/labs/LabsListPage';
@@ -33,7 +35,9 @@ import { EquipmentListPage } from '@/pages/equipment/EquipmentListPage';
 import { EquipmentDetailPage } from '@/pages/equipment/EquipmentDetailPage';
 import { MyEquipmentBookingsPage } from '@/pages/equipment/MyEquipmentBookingsPage';
 import { EquipmentApprovalsPage } from '@/pages/equipment/EquipmentApprovalsPage';
-import { EquipmentCheckoutPage } from '@/pages/equipment/EquipmentCheckoutPage';
+import { MyEquipmentPage } from '@/pages/equipment/MyEquipmentPage';
+import { EquipmentReturnsPage } from '@/pages/equipment/EquipmentReturnsPage';
+import { EquipmentUsersPage } from '@/pages/equipment/EquipmentUsersPage';
 import { EquipmentUsageReportPage } from '@/pages/equipment/EquipmentUsageReportPage';
 import { SubjectsPage } from '@/pages/academics/SubjectsPage';
 import { SubjectDetailPage } from '@/pages/academics/SubjectDetailPage';
@@ -104,6 +108,8 @@ export default function App() {
           <Route path="/library/requests/me" element={<MyBookRequestsPage />} />
           <Route element={<RoleRoute allow={['LIBRARIAN', 'ADMIN']} />}>
             <Route path="/library/approvals" element={<LibraryApprovalsPage />} />
+            <Route path="/library/returns" element={<LibraryReturnsPage />} />
+            <Route path="/library/users" element={<LibraryUsersPage />} />
             <Route path="/library/reports" element={<CirculationReportPage />} />
           </Route>
           <Route element={<RoleRoute allow={['LIBRARIAN']} />}>
@@ -121,9 +127,11 @@ export default function App() {
 
           <Route path="/equipment" element={<EquipmentListPage />} />
           <Route path="/equipment/bookings/me" element={<MyEquipmentBookingsPage />} />
+          <Route path="/equipment/my-checkouts" element={<MyEquipmentPage />} />
           <Route element={<RoleRoute allow={['EQUIPMENT_MANAGER', 'ADMIN']} />}>
             <Route path="/equipment/approvals" element={<EquipmentApprovalsPage />} />
-            <Route path="/equipment/checkout" element={<EquipmentCheckoutPage />} />
+            <Route path="/equipment/returns" element={<EquipmentReturnsPage />} />
+            <Route path="/equipment/users" element={<EquipmentUsersPage />} />
             <Route path="/equipment/reports/usage" element={<EquipmentUsageReportPage />} />
           </Route>
           <Route path="/equipment/:id" element={<EquipmentDetailPage />} />

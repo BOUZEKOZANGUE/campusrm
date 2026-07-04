@@ -50,13 +50,24 @@ export interface BookPayload {
   description?: string;
 }
 
+export type LoanStatus = 'ACTIVE' | 'OVERDUE' | 'RETURN_PENDING' | 'RETURNED';
+
 export interface BorrowedBook {
   transactionId: string;
   book: { _id: string; name: string; location?: string; metadata?: Record<string, unknown> } | null;
   checkoutDate: string;
   dueDate: string;
-  status: string;
+  status: LoanStatus;
   isOverdue: boolean;
+}
+
+/** A return the borrower has marked as done, awaiting librarian confirmation. */
+export interface PendingReturn {
+  transactionId: string;
+  book: { _id: string; name: string; location?: string } | null;
+  user: { _id: string; fullName: string; email: string } | null;
+  dueDate: string;
+  returnRequestedAt: string;
 }
 
 export interface CirculationTransaction {
@@ -107,8 +118,12 @@ export function deleteBook(id: string) {
 }
 
 /** POST /library/borrow — immediate walk-in checkout (LIBRARIAN/ADMIN only). */
-export function borrowBook(bookId: string, conditionAtCheckout?: string) {
-  return request<{ _id: string }>({ method: 'POST', url: '/library/borrow', data: { bookId, conditionAtCheckout } });
+export function borrowBook(bookId: string, conditionAtCheckout?: string, dueDate?: string) {
+  return request<{ _id: string }>({
+    method: 'POST',
+    url: '/library/borrow',
+    data: { bookId, conditionAtCheckout, dueDate },
+  });
 }
 
 /** A book borrow request awaiting (or having received) librarian review. */
@@ -144,10 +159,11 @@ export function getMyBookRequests() {
 }
 
 /** PUT /library/requests/:id/approve — approve a pending borrow request and check the book out (LIBRARIAN/ADMIN). */
-export function approveBorrowRequest(id: string) {
+export function approveBorrowRequest(id: string, dueDate?: string) {
   return request<{ booking: BookRequest; transaction: { _id: string } }>({
     method: 'PUT',
     url: `/library/requests/${id}/approve`,
+    data: { dueDate },
   });
 }
 
@@ -176,5 +192,27 @@ export function getCirculationReport(from: string, to: string) {
     method: 'GET',
     url: '/library/reports/circulation',
     params: { from, to, format: 'json' },
+  });
+}
+
+/** POST /library/my-books/:transactionId/return-request — borrower marks a book as returned. */
+export function requestReturn(transactionId: string) {
+  return request<BorrowedBook>({
+    method: 'POST',
+    url: `/library/my-books/${transactionId}/return-request`,
+  });
+}
+
+/** GET /library/returns/pending — return requests awaiting librarian confirmation (LIBRARIAN/ADMIN). */
+export function getPendingReturns() {
+  return request<PendingReturn[]>({ method: 'GET', url: '/library/returns/pending' });
+}
+
+/** PUT /library/returns/:transactionId/deny — reject a return request with a reason (LIBRARIAN/ADMIN). */
+export function denyReturn(transactionId: string, reason: string) {
+  return request<BorrowedBook>({
+    method: 'PUT',
+    url: `/library/returns/${transactionId}/deny`,
+    data: { reason },
   });
 }

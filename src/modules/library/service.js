@@ -4,7 +4,7 @@ const Resource = require('../../models/Resource');
 const LibraryTransaction = require('../../models/LibraryTransaction');
 const Booking = require('../../models/Booking');
 const User = require('../../models/User');
-const { notify, notifyResourceManagerOrRole } = require('../../utils/notifier');
+const { notify, notifyRoles, notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const BORROW_LIMITS = {
   STUDENT: 5,
@@ -142,7 +142,7 @@ async function getBookById(bookId) {
   };
 }
 
-async function borrowBook(userId, bookId, processedBy = null) {
+async function borrowBook(userId, bookId, processedBy = null, dueDate = null) {
   const book = await Resource.findOne({ _id: bookId, type: 'OTHER' });
   if (!book) throw httpError('Book not found', 404);
   if (book.status === 'RETIRED') throw httpError('Book is retired', 400);
@@ -150,6 +150,9 @@ async function borrowBook(userId, bookId, processedBy = null) {
 
   const borrower = await User.findById(userId);
   if (!borrower) throw httpError('User not found', 404);
+  if (borrower.libraryAccess === 'BLOCKED') {
+    throw httpError('You are blocked from library access. Contact the library for details.', 403);
+  }
 
   const limit = BORROW_LIMITS[borrower.role] || 0;
   if (limit > 0) {
@@ -162,13 +165,20 @@ async function borrowBook(userId, bookId, processedBy = null) {
     }
   }
 
-  const dueDate = new Date();
-  dueDate.setDate(dueDate.getDate() + 14); // 14-day default loan period
+  let due;
+  if (dueDate) {
+    due = new Date(dueDate);
+    if (Number.isNaN(due.getTime())) throw httpError('dueDate must be a valid date', 400);
+    if (due <= new Date()) throw httpError('dueDate must be in the future', 400);
+  } else {
+    due = new Date();
+    due.setDate(due.getDate() + 14); // 14-day default loan period
+  }
 
   const transaction = await LibraryTransaction.create({
     user: userId,
     book: bookId,
-    dueDate,
+    dueDate: due,
     processedBy,
   });
 
@@ -226,6 +236,9 @@ async function requestBorrow(bookId, userId, { pickupDate, pickupDeadline, purpo
 
   const requester = await User.findById(userId);
   if (!requester) throw httpError('User not found', 404);
+  if (requester.libraryAccess === 'BLOCKED') {
+    throw httpError('You are blocked from library access. Contact the library for details.', 403);
+  }
 
   const limit = BORROW_LIMITS[requester.role] || 0;
   if (limit > 0) {
@@ -261,13 +274,13 @@ async function getBookBookingOrThrow(bookingId) {
  * availability/limit checks and bookkeeping as an immediate borrow, since
  * approval happens at the moment the book is actually handed over.
  */
-async function approveBorrowRequest(bookingId, approverId) {
+async function approveBorrowRequest(bookingId, approverId, dueDate = null) {
   const booking = await getBookBookingOrThrow(bookingId);
   if (booking.status !== 'PENDING') {
     throw httpError(`Cannot approve a request with status ${booking.status}`, 400);
   }
 
-  const transaction = await borrowBook(booking.createdBy, booking.resource._id, approverId);
+  const transaction = await borrowBook(booking.createdBy, booking.resource._id, approverId, dueDate);
 
   booking.status = 'COMPLETED';
   booking.approvedBy = approverId;
@@ -347,7 +360,7 @@ async function returnBook(transactionId, conditionAtReturn, processedBy) {
 async function getUserBooks(userId) {
   const transactions = await LibraryTransaction.find({
     user: userId,
-    status: { $in: ACTIVE_STATUSES },
+    status: { $in: [...ACTIVE_STATUSES, 'RETURN_PENDING'] },
   })
     .populate('book', 'name location metadata')
     .sort({ dueDate: 1 });
@@ -360,6 +373,84 @@ async function getUserBooks(userId) {
     status: t.status,
     isOverdue: t.isOverdue(),
   }));
+}
+
+/**
+ * Borrower marks a book as returned. Doesn't free up the copy yet — the
+ * librarian must confirm (via the existing returnBook flow) before
+ * availableCopies increments, in case the book wasn't actually brought back.
+ */
+async function requestReturn(transactionId, userId) {
+  const transaction = await LibraryTransaction.findOne({ _id: transactionId, user: userId });
+  if (!transaction) throw httpError('Transaction not found', 404);
+  if (!ACTIVE_STATUSES.includes(transaction.status)) {
+    throw httpError(`Cannot request a return for a transaction with status ${transaction.status}`, 400);
+  }
+
+  transaction.status = 'RETURN_PENDING';
+  transaction.returnRequestedAt = new Date();
+  await transaction.save();
+
+  const [book, borrower] = await Promise.all([
+    Resource.findById(transaction.book).select('name managedBy'),
+    User.findById(userId).select('fullName'),
+  ]);
+
+  await notifyResourceManagerOrRole(book, ['LIBRARIAN'], {
+    title: 'Book marked as returned',
+    message: `${borrower?.fullName ?? 'A user'} marked "${book?.name ?? 'a book'}" as returned — pending your confirmation.`,
+    type: 'LIBRARY_RETURN_PENDING',
+    entityType: 'LibraryTransaction',
+    entityId: transaction._id,
+  });
+
+  return transaction;
+}
+
+/**
+ * Librarian/Admin view of all return requests awaiting confirmation.
+ */
+async function getPendingReturns() {
+  const transactions = await LibraryTransaction.find({ status: 'RETURN_PENDING' })
+    .populate('book', 'name location')
+    .populate('user', 'fullName email')
+    .sort({ returnRequestedAt: 1 })
+    .lean();
+
+  return transactions.map((t) => ({
+    transactionId: t._id,
+    book: t.book ? { _id: t.book._id, name: t.book.name, location: t.book.location } : null,
+    user: t.user ? { _id: t.user._id, fullName: t.user.fullName, email: t.user.email } : null,
+    dueDate: t.dueDate,
+    returnRequestedAt: t.returnRequestedAt,
+  }));
+}
+
+/**
+ * Librarian/Admin: rejects a return request (the book wasn't actually
+ * returned), putting the transaction back into ACTIVE/OVERDUE.
+ */
+async function denyReturnRequest(transactionId, librarianId, reason) {
+  if (!reason) throw httpError('reason is required', 400);
+
+  const transaction = await LibraryTransaction.findById(transactionId).populate('book', 'name');
+  if (!transaction) throw httpError('Transaction not found', 404);
+  if (transaction.status !== 'RETURN_PENDING') {
+    throw httpError(`Cannot deny a transaction with status ${transaction.status}`, 400);
+  }
+
+  transaction.status = transaction.dueDate < new Date() ? 'OVERDUE' : 'ACTIVE';
+  await transaction.save();
+
+  await notify(transaction.user, {
+    title: 'Return request denied',
+    message: `Your return of "${transaction.book?.name ?? 'a book'}" was not confirmed: ${reason}`,
+    type: 'LIBRARY_RETURN_DENIED',
+    entityType: 'LibraryTransaction',
+    entityId: transaction._id,
+  });
+
+  return transaction;
 }
 
 /**
@@ -379,7 +470,7 @@ async function processOverdueTransactions(threshold = 3) {
     affectedUserIds.add(tx.user.toString());
     await notify(tx.user, {
       title: 'Library item overdue',
-      message: `"${tx.book?.name ?? 'A borrowed item'}" is overdue. Please return it as soon as possible.`,
+      message: `"${tx.book?.name ?? 'A borrowed item'}" is overdue. Please return it as soon as possible — you may be blocked or refused access to the library if it is not returned on time.`,
       type: 'LIBRARY_OVERDUE',
       entityType: 'LibraryTransaction',
       entityId: tx._id,
@@ -417,6 +508,41 @@ async function processOverdueTransactions(threshold = 3) {
   };
 }
 
+/**
+ * Librarian/Admin dashboard summary: catalogue size, active loans, overdue
+ * loans, and pending borrow requests.
+ */
+async function getLibraryStatsSummary() {
+  const bookIds = await Resource.find({ type: 'OTHER' }).distinct('_id');
+
+  const [totalBooks, borrowedBooks, overdueBooks, newRequests] = await Promise.all([
+    Resource.countDocuments({ type: 'OTHER', status: { $ne: 'RETIRED' } }),
+    LibraryTransaction.countDocuments({ status: { $in: ACTIVE_STATUSES } }),
+    LibraryTransaction.countDocuments({ status: 'OVERDUE' }),
+    Booking.countDocuments({ status: 'PENDING', resource: { $in: bookIds } }),
+  ]);
+
+  return { totalBooks, borrowedBooks, overdueBooks, newRequests };
+}
+
+/**
+ * Librarian/Admin dashboard: transactions currently past their due date.
+ */
+async function getOverdueLoansList() {
+  const transactions = await LibraryTransaction.find({ status: 'OVERDUE' })
+    .populate('book', 'name')
+    .populate('user', 'fullName email')
+    .sort({ dueDate: 1 })
+    .lean();
+
+  return transactions.map((t) => ({
+    transactionId: t._id,
+    book: t.book ? { _id: t.book._id, name: t.book.name } : null,
+    borrower: t.user ? { _id: t.user._id, fullName: t.user.fullName, email: t.user.email } : null,
+    dueDate: t.dueDate,
+  }));
+}
+
 async function getBorrowTransaction(transactionId) {
   return LibraryTransaction.findById(transactionId)
     .populate('user', 'fullName email')
@@ -452,6 +578,105 @@ async function getCirculationReport({ from, to }) {
   return { summary, transactions };
 }
 
+/** Roles that actually borrow books (i.e. have a borrow limit > 0) — "users with library access". */
+const BORROWER_ROLES = Object.keys(BORROW_LIMITS).filter((role) => BORROW_LIMITS[role] > 0);
+
+/**
+ * Librarian/Admin: lists borrower-role users (STUDENT/FACULTY/STAFF) with
+ * their library access status and current loan counts, for the library user
+ * management page. Supports optional search (name/email) and status filter.
+ */
+async function getLibraryUsers({ search, status } = {}) {
+  const query = { role: { $in: BORROWER_ROLES } };
+
+  if (search) {
+    query.$or = [
+      { fullName: { $regex: search, $options: 'i' } },
+      { email: { $regex: search, $options: 'i' } },
+    ];
+  }
+
+  const normalizedStatus = (status || '').toUpperCase();
+  if (['ACTIVE', 'BLOCKED'].includes(normalizedStatus)) {
+    query.libraryAccess = normalizedStatus;
+  }
+
+  const users = await User.find(query).sort({ fullName: 1 }).lean();
+
+  const counts = await Promise.all(
+    users.map((u) =>
+      Promise.all([
+        LibraryTransaction.countDocuments({ user: u._id, status: { $in: ACTIVE_STATUSES } }),
+        LibraryTransaction.countDocuments({ user: u._id, status: 'OVERDUE' }),
+      ])
+    )
+  );
+
+  return users.map((u, i) => ({
+    ...u,
+    activeLoans: counts[i][0],
+    overdueLoans: counts[i][1],
+  }));
+}
+
+/**
+ * Librarian/Admin: blocks a user's library access specifically (not their
+ * whole account), with a required reason. Notifies the user and broadcasts
+ * to every ADMIN.
+ */
+async function blockLibraryAccess(userId, reason) {
+  if (!reason) throw httpError('reason is required', 400);
+
+  const user = await User.findOne({ _id: userId, role: { $in: BORROWER_ROLES } });
+  if (!user) throw httpError('User not found', 404);
+  if (user.libraryAccess === 'BLOCKED') throw httpError('This user is already blocked from the library', 409);
+
+  user.libraryAccess = 'BLOCKED';
+  user.libraryBlockReason = reason;
+  await user.save();
+
+  await notify(user._id, {
+    title: 'Library access blocked',
+    message: `You have been blocked from library access. Reason: ${reason}`,
+    type: 'LIBRARY_ACCESS_BLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  await notifyRoles(['ADMIN'], {
+    title: 'User blocked from library access',
+    message: `${user.fullName} (${user.email}) has been blocked from library access by a librarian. Reason: ${reason}`,
+    type: 'LIBRARY_ACCESS_BLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  return user;
+}
+
+/**
+ * Librarian/Admin: restores a user's library access.
+ */
+async function unblockLibraryAccess(userId) {
+  const user = await User.findOne({ _id: userId, role: { $in: BORROWER_ROLES } });
+  if (!user) throw httpError('User not found', 404);
+  if (user.libraryAccess !== 'BLOCKED') throw httpError('This user is not blocked from the library', 409);
+
+  user.libraryAccess = 'ACTIVE';
+  user.libraryBlockReason = undefined;
+  await user.save();
+
+  await notify(user._id, {
+    title: 'Library access restored',
+    message: 'Your library access has been restored.',
+    type: 'LIBRARY_ACCESS_UNBLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  return user;
+}
+
 module.exports = {
   addBook,
   updateBook,
@@ -469,4 +694,12 @@ module.exports = {
   processOverdueTransactions,
   getBorrowTransaction,
   getCirculationReport,
+  getLibraryStatsSummary,
+  getOverdueLoansList,
+  requestReturn,
+  getPendingReturns,
+  denyReturnRequest,
+  getLibraryUsers,
+  blockLibraryAccess,
+  unblockLibraryAccess,
 };

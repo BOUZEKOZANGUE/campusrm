@@ -36,6 +36,8 @@ export interface EquipmentItem {
   metadata?: Record<string, unknown>;
 }
 
+export type CheckoutStatus = 'ACTIVE' | 'RETURN_PENDING' | 'RETURNED' | 'OVERDUE' | 'LOST';
+
 export interface EquipmentCheckoutInfo {
   _id: string;
   resource: string;
@@ -44,9 +46,28 @@ export interface EquipmentCheckoutInfo {
   checkoutTime: string;
   dueTime: string;
   returnTime?: string;
-  status: 'ACTIVE' | 'RETURNED' | 'OVERDUE' | 'LOST';
+  status: CheckoutStatus;
   condition?: { atCheckout?: string; atReturn?: string };
   notes?: string;
+}
+
+/** An item currently checked out to the logged-in user (their "My Equipment" view). */
+export interface MyCheckout {
+  checkoutId: string;
+  resource: { _id: string; name: string; location?: string } | null;
+  checkoutTime: string;
+  dueTime: string;
+  status: CheckoutStatus;
+  isOverdue: boolean;
+}
+
+/** A return the borrower has marked as done, awaiting manager confirmation. */
+export interface PendingEquipmentReturn {
+  checkoutId: string;
+  resource: { _id: string; name: string; location?: string } | null;
+  createdBy: { _id: string; fullName: string; email: string } | null;
+  dueTime: string;
+  returnRequestedAt: string;
 }
 
 export interface MaintenanceLogEntry {
@@ -92,8 +113,7 @@ export interface RequestEquipmentPayload {
   purpose: string;
 }
 
-export interface CheckoutEquipmentPayload {
-  bookingId: string;
+export interface ApproveEquipmentPayload {
   dueTime?: string;
   conditionAtCheckout?: string;
   notes?: string;
@@ -146,19 +166,18 @@ export function getMyEquipmentBookings() {
   return request<EquipmentBooking[]>({ method: 'GET', url: '/equipment/bookings/me' });
 }
 
-/** PUT /equipment/bookings/:id/approve — confirm a pending checkout request (EQUIPMENT_MANAGER/ADMIN). */
-export function approveEquipmentBooking(id: string) {
-  return request<EquipmentBooking>({ method: 'PUT', url: `/equipment/bookings/${id}/approve` });
+/** PUT /equipment/bookings/:id/approve — approve a pending request and check the item out (EQUIPMENT_MANAGER/ADMIN). */
+export function approveEquipmentBooking(id: string, payload: ApproveEquipmentPayload = {}) {
+  return request<{ booking: EquipmentBooking; checkout: EquipmentCheckoutInfo }>({
+    method: 'PUT',
+    url: `/equipment/bookings/${id}/approve`,
+    data: payload,
+  });
 }
 
 /** PUT /equipment/bookings/:id/reject — reject a pending checkout request with a reason (EQUIPMENT_MANAGER/ADMIN). */
 export function rejectEquipmentBooking(id: string, reason: string) {
   return request<EquipmentBooking>({ method: 'PUT', url: `/equipment/bookings/${id}/reject`, data: { reason } });
-}
-
-/** POST /equipment/checkout — record physical handover for a CONFIRMED booking (EQUIPMENT_MANAGER/ADMIN). */
-export function checkoutEquipment(payload: CheckoutEquipmentPayload) {
-  return request<EquipmentCheckoutInfo>({ method: 'POST', url: '/equipment/checkout', data: payload });
 }
 
 /** PUT /equipment/checkin/:checkoutId — record the return of a checked-out item (EQUIPMENT_MANAGER/ADMIN). */
@@ -196,5 +215,32 @@ export function getEquipmentUsageReport(from: string, to: string) {
     method: 'GET',
     url: '/equipment/reports/usage',
     params: { from, to, format: 'json' },
+  });
+}
+
+/** GET /equipment/my-checkouts — equipment currently checked out to the current user. */
+export function getMyEquipmentCheckouts() {
+  return request<MyCheckout[]>({ method: 'GET', url: '/equipment/my-checkouts' });
+}
+
+/** POST /equipment/my-checkouts/:checkoutId/return-request — borrower marks an item as returned. */
+export function requestEquipmentReturn(checkoutId: string) {
+  return request<MyCheckout>({
+    method: 'POST',
+    url: `/equipment/my-checkouts/${checkoutId}/return-request`,
+  });
+}
+
+/** GET /equipment/returns/pending — return requests awaiting manager confirmation (EQUIPMENT_MANAGER/ADMIN). */
+export function getPendingEquipmentReturns() {
+  return request<PendingEquipmentReturn[]>({ method: 'GET', url: '/equipment/returns/pending' });
+}
+
+/** PUT /equipment/returns/:checkoutId/deny — reject a return request with a reason (EQUIPMENT_MANAGER/ADMIN). */
+export function denyEquipmentReturn(checkoutId: string, reason: string) {
+  return request<EquipmentCheckoutInfo>({
+    method: 'PUT',
+    url: `/equipment/returns/${checkoutId}/deny`,
+    data: { reason },
   });
 }

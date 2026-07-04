@@ -127,8 +127,8 @@ async function deleteUser(userId, actingUserId) {
 
   const [openBookings, openCheckouts, openLoans] = await Promise.all([
     Booking.countDocuments({ createdBy: userId, status: { $in: ['PENDING', 'CONFIRMED'] } }),
-    Checkout.countDocuments({ createdBy: userId, status: { $in: ['ACTIVE', 'OVERDUE'] } }),
-    LibraryTransaction.countDocuments({ user: userId, status: { $in: ['ACTIVE', 'OVERDUE'] } }),
+    Checkout.countDocuments({ createdBy: userId, status: { $in: ['ACTIVE', 'OVERDUE', 'RETURN_PENDING'] } }),
+    LibraryTransaction.countDocuments({ user: userId, status: { $in: ['ACTIVE', 'OVERDUE', 'RETURN_PENDING'] } }),
   ]);
 
   if (openBookings || openCheckouts || openLoans) {

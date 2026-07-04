@@ -39,8 +39,12 @@ const checkoutSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'RETURNED', 'OVERDUE', 'LOST'],
+      enum: ['ACTIVE', 'RETURN_PENDING', 'RETURNED', 'OVERDUE', 'LOST'],
       default: 'ACTIVE',
+    },
+    /** Set when the borrower marks the item as returned, pending manager confirmation. */
+    returnRequestedAt: {
+      type: Date,
     },
     condition: {
       atCheckout: { type: String, trim: true },

@@ -8,13 +8,19 @@ const {
   approveBooking,
   rejectBooking,
   getMyBookings,
-  checkoutEquipment,
   checkinEquipment,
   getOverdueCheckouts,
+  getUserCheckouts,
+  requestReturn,
+  getPendingReturns,
+  denyReturnRequest,
   logMaintenance,
   completeMaintenance,
   getMaintenanceHistory,
   getUsageReport,
+  getEquipmentUsers,
+  blockEquipmentAccess,
+  unblockEquipmentAccess,
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
@@ -74,9 +80,21 @@ async function requestEquipmentCheckout(req, res, next) {
 
 async function approveEquipmentBooking(req, res, next) {
   try {
-    const booking = await approveBooking(req.params.id, req.user._id);
-    await logAction(req.user._id, 'EQUIPMENT_BOOKING_APPROVED', 'Booking', booking._id, {}, req.ip);
-    return sendSuccess(res, booking, 'Booking approved');
+    const { dueTime, conditionAtCheckout, notes } = req.body;
+    const { booking, checkout } = await approveBooking(req.params.id, req.user._id, {
+      dueTime,
+      conditionAtCheckout,
+      notes,
+    });
+    await logAction(
+      req.user._id,
+      'EQUIPMENT_BOOKING_APPROVED',
+      'Booking',
+      booking._id,
+      { checkout: checkout._id, dueTime: checkout.dueTime },
+      req.ip
+    );
+    return sendSuccess(res, { booking, checkout }, 'Booking approved and equipment checked out');
   } catch (err) {
     return next(err);
   }
@@ -104,27 +122,7 @@ async function getMyEquipmentBookings(req, res, next) {
   }
 }
 
-/* ── Checkout & check-in (UC-03/UC-04, IT-02/IT-03) ───────────────────────── */
-
-async function checkoutEquipmentItem(req, res, next) {
-  try {
-    const { bookingId, dueTime, conditionAtCheckout, notes } = req.body;
-    const checkout = await checkoutEquipment(bookingId, req.user._id, { dueTime, conditionAtCheckout, notes });
-
-    await logAction(
-      req.user._id,
-      'EQUIPMENT_CHECKED_OUT',
-      'Checkout',
-      checkout._id,
-      { booking: bookingId, resource: checkout.resource, dueTime: checkout.dueTime },
-      req.ip
-    );
-
-    return sendSuccess(res, checkout, 'Equipment checked out', 201);
-  } catch (err) {
-    return next(err);
-  }
-}
+/* ── Check-in (UC-04, IT-03) ──────────────────────────────────────────────── */
 
 async function checkinEquipmentItem(req, res, next) {
   try {
@@ -150,6 +148,80 @@ async function getOverdueEquipmentCheckouts(req, res, next) {
   try {
     const checkouts = await getOverdueCheckouts();
     return sendSuccess(res, checkouts, 'Overdue equipment checkouts');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getMyEquipmentCheckouts(req, res, next) {
+  try {
+    const checkouts = await getUserCheckouts(req.user._id);
+    return sendSuccess(res, checkouts, 'Your checked-out equipment');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/* ── Borrower-initiated return, pending manager confirmation ─────────────── */
+
+async function requestEquipmentReturn(req, res, next) {
+  try {
+    const checkout = await requestReturn(req.params.checkoutId, req.user._id);
+    await logAction(req.user._id, 'EQUIPMENT_RETURN_REQUESTED', 'Checkout', checkout._id, {}, req.ip);
+    return sendSuccess(res, checkout, 'Return marked — pending manager confirmation');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getPendingEquipmentReturns(req, res, next) {
+  try {
+    const returns = await getPendingReturns();
+    return sendSuccess(res, returns, 'Pending return requests');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function denyEquipmentReturn(req, res, next) {
+  try {
+    const { reason } = req.body;
+    const checkout = await denyReturnRequest(req.params.checkoutId, req.user._id, reason);
+    await logAction(req.user._id, 'EQUIPMENT_RETURN_DENIED', 'Checkout', checkout._id, { reason }, req.ip);
+    return sendSuccess(res, checkout, 'Return request denied');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/* ── Equipment-specific user access management ────────────────────────────── */
+
+async function getEquipmentUsersController(req, res, next) {
+  try {
+    const { search, status } = req.query;
+    const users = await getEquipmentUsers({ search, status });
+    return sendSuccess(res, users, 'Equipment users retrieved');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function blockEquipmentAccessController(req, res, next) {
+  try {
+    const { reason } = req.body;
+    const user = await blockEquipmentAccess(req.params.id, reason);
+    await logAction(req.user._id, 'EQUIPMENT_ACCESS_BLOCKED', 'User', user._id, { email: user.email, reason }, req.ip);
+    return sendSuccess(res, user, 'User blocked from equipment access');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function unblockEquipmentAccessController(req, res, next) {
+  try {
+    const user = await unblockEquipmentAccess(req.params.id);
+    await logAction(req.user._id, 'EQUIPMENT_ACCESS_UNBLOCKED', 'User', user._id, { email: user.email }, req.ip);
+    return sendSuccess(res, user, "User's equipment access restored");
   } catch (err) {
     return next(err);
   }
@@ -247,11 +319,17 @@ module.exports = {
   approveEquipmentBooking,
   rejectEquipmentBooking,
   getMyEquipmentBookings,
-  checkoutEquipmentItem,
   checkinEquipmentItem,
   getOverdueEquipmentCheckouts,
+  getMyEquipmentCheckouts,
+  requestEquipmentReturn,
+  getPendingEquipmentReturns,
+  denyEquipmentReturn,
   logEquipmentMaintenance,
   completeEquipmentMaintenance,
   getEquipmentMaintenanceHistory,
   getUsageStats,
+  getEquipmentUsersController,
+  blockEquipmentAccessController,
+  unblockEquipmentAccessController,
 };

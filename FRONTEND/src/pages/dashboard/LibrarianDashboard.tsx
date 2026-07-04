@@ -86,6 +86,8 @@ export function LibrarianDashboard() {
             <div className="flex flex-col gap-2">
               <QuickActionLink to="/library" icon="book" label="Catalogue" />
               <QuickActionLink to="/library/approvals" icon="clipboard" label="Book Requests" />
+              <QuickActionLink to="/library/returns" icon="clipboard" label="Return Requests" />
+              <QuickActionLink to="/library/users" icon="users" label="Library Users" />
               <QuickActionLink to="/reports" icon="chart" label="Reports" />
             </div>
           </DashboardCard>

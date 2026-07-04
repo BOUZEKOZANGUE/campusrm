@@ -15,6 +15,14 @@ const {
   returnBook,
   getUserBooks,
   getCirculationReport,
+  getLibraryStatsSummary,
+  getOverdueLoansList,
+  requestReturn,
+  getPendingReturns,
+  denyReturnRequest,
+  getLibraryUsers,
+  blockLibraryAccess,
+  unblockLibraryAccess,
 } = require('./service');
 const { sendSuccess, sendError } = require('../../utils/response');
 const { logAction } = require('../../utils/auditLogger');
@@ -77,10 +85,10 @@ async function getBookDetails(req, res, next) {
 
 async function borrowBookController(req, res, next) {
   try {
-    const { bookId, conditionAtCheckout } = req.body;
+    const { bookId, conditionAtCheckout, dueDate } = req.body;
     if (!bookId) return sendError(res, 'bookId is required', 400);
 
-    const transaction = await borrowBook(req.user._id, bookId, null);
+    const transaction = await borrowBook(req.user._id, bookId, null, dueDate);
 
     if (conditionAtCheckout) {
       transaction.conditionAtCheckout = conditionAtCheckout;
@@ -122,7 +130,8 @@ async function requestBorrowController(req, res, next) {
 
 async function approveBorrowController(req, res, next) {
   try {
-    const { booking, transaction } = await approveBorrowRequest(req.params.id, req.user._id);
+    const { dueDate } = req.body;
+    const { booking, transaction } = await approveBorrowRequest(req.params.id, req.user._id, dueDate);
     await logAction(
       req.user._id,
       'BOOK_BORROW_APPROVED',
@@ -183,6 +192,71 @@ async function getMyBooks(req, res, next) {
   }
 }
 
+/* ── Borrower-initiated return, pending librarian confirmation ───────────── */
+
+async function requestReturnController(req, res, next) {
+  try {
+    const transaction = await requestReturn(req.params.transactionId, req.user._id);
+    await logAction(req.user._id, 'BOOK_RETURN_REQUESTED', 'LibraryTransaction', transaction._id, {}, req.ip);
+    return sendSuccess(res, transaction, 'Return marked — pending librarian confirmation');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getPendingReturnsController(req, res, next) {
+  try {
+    const returns = await getPendingReturns();
+    return sendSuccess(res, returns, 'Pending return requests');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function denyReturnController(req, res, next) {
+  try {
+    const { reason } = req.body;
+    const transaction = await denyReturnRequest(req.params.transactionId, req.user._id, reason);
+    await logAction(req.user._id, 'BOOK_RETURN_DENIED', 'LibraryTransaction', transaction._id, { reason }, req.ip);
+    return sendSuccess(res, transaction, 'Return request denied');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/* ── Library-specific user access management ──────────────────────────────── */
+
+async function getLibraryUsersController(req, res, next) {
+  try {
+    const { search, status } = req.query;
+    const users = await getLibraryUsers({ search, status });
+    return sendSuccess(res, users, 'Library users retrieved');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function blockLibraryAccessController(req, res, next) {
+  try {
+    const { reason } = req.body;
+    const user = await blockLibraryAccess(req.params.id, reason);
+    await logAction(req.user._id, 'LIBRARY_ACCESS_BLOCKED', 'User', user._id, { email: user.email, reason }, req.ip);
+    return sendSuccess(res, user, 'User blocked from library access');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function unblockLibraryAccessController(req, res, next) {
+  try {
+    const user = await unblockLibraryAccess(req.params.id);
+    await logAction(req.user._id, 'LIBRARY_ACCESS_UNBLOCKED', 'User', user._id, { email: user.email }, req.ip);
+    return sendSuccess(res, user, 'User\'s library access restored');
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getCirculationStats(req, res, next) {
   try {
     const { from, to } = req.query;
@@ -233,6 +307,24 @@ async function getCirculationStats(req, res, next) {
   }
 }
 
+async function getLibrarySummary(req, res, next) {
+  try {
+    const summary = await getLibraryStatsSummary();
+    return sendSuccess(res, summary, 'Library summary');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getOverdueLoansController(req, res, next) {
+  try {
+    const loans = await getOverdueLoansList();
+    return sendSuccess(res, loans, 'Overdue loans');
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   createBook,
   updateBookEntry,
@@ -247,4 +339,12 @@ module.exports = {
   returnBookController,
   getMyBooks,
   getCirculationStats,
+  getLibrarySummary,
+  getOverdueLoansController,
+  requestReturnController,
+  getPendingReturnsController,
+  denyReturnController,
+  getLibraryUsersController,
+  blockLibraryAccessController,
+  unblockLibraryAccessController,
 };

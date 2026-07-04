@@ -57,6 +57,35 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    /**
+     * Library-specific restriction, distinct from the account-wide `status`.
+     * Lets a librarian revoke just library privileges (e.g. repeated late
+     * returns) without blocking the user's access to labs, equipment, or bus.
+     */
+    libraryAccess: {
+      type: String,
+      enum: ['ACTIVE', 'BLOCKED'],
+      default: 'ACTIVE',
+    },
+    libraryBlockReason: {
+      type: String,
+      trim: true,
+    },
+    /**
+     * Equipment-specific restriction, distinct from `equipmentRestricted`
+     * (which is auto-set for overdue items) — lets an equipment manager
+     * manually revoke equipment privileges with a reason (e.g. damage,
+     * repeated late returns) without touching the account's other access.
+     */
+    equipmentAccess: {
+      type: String,
+      enum: ['ACTIVE', 'BLOCKED'],
+      default: 'ACTIVE',
+    },
+    equipmentAccessBlockReason: {
+      type: String,
+      trim: true,
+    },
   },
   {
     timestamps: true,

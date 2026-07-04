@@ -31,8 +31,12 @@ const libraryTransactionSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['ACTIVE', 'RETURNED', 'OVERDUE'],
+      enum: ['ACTIVE', 'RETURN_PENDING', 'RETURNED', 'OVERDUE'],
       default: 'ACTIVE',
+    },
+    /** Set when the borrower marks the book as returned, pending librarian confirmation. */
+    returnRequestedAt: {
+      type: Date,
     },
     conditionAtCheckout: {
       type: String,

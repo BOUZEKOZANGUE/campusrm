@@ -6,7 +6,7 @@ const Checkout = require('../../models/Checkout');
 const MaintenanceLog = require('../../models/MaintenanceLog');
 const User = require('../../models/User');
 const { findConflicts, suggestAlternatives } = require('../shared/conflictDetection');
-const { notify, notifyResourceManagerOrRole } = require('../../utils/notifier');
+const { notify, notifyRoles, notifyResourceManagerOrRole } = require('../../utils/notifier');
 
 const ACTIVE_BOOKING_STATUSES = ['PENDING', 'CONFIRMED'];
 const ACTIVE_CHECKOUT_STATUSES = ['ACTIVE', 'OVERDUE'];
@@ -130,6 +130,9 @@ async function requestCheckout(equipmentId, userId, { startTime, endTime, purpos
   if (requester && requester.equipmentRestricted) {
     throw httpError('Your account is restricted from equipment checkouts due to an overdue item', 403);
   }
+  if (requester && requester.equipmentAccess === 'BLOCKED') {
+    throw httpError('You are blocked from equipment access. Contact the equipment manager for details.', 403);
+  }
 
   const conflictResult = await findConflicts(equipmentId, start, end);
   if (conflictResult.hasConflict) {
@@ -168,17 +171,53 @@ async function getEquipmentBookingOrThrow(bookingId) {
 }
 
 /**
- * Resource Manager/Admin: confirms a PENDING equipment booking request.
+ * Resource Manager/Admin: approves a PENDING equipment booking request. This
+ * performs the same handover bookkeeping as an immediate checkout, since
+ * approval happens at the moment the item is actually handed over (mirrors
+ * the library's approve-and-borrow flow).
  */
-async function approveBooking(bookingId, approverId) {
+async function approveBooking(bookingId, approverId, { dueTime, conditionAtCheckout, notes } = {}) {
   const booking = await getEquipmentBookingOrThrow(bookingId);
   if (booking.status !== 'PENDING') {
     throw httpError(`Cannot approve a booking with status ${booking.status}`, 400);
   }
-  booking.status = 'CONFIRMED';
+
+  const resource = booking.resource;
+  if (resource.status === 'RETIRED') {
+    throw httpError('This item is retired and cannot be checked out', 400);
+  }
+
+  let due = booking.endTime;
+  if (dueTime) {
+    due = new Date(dueTime);
+    if (Number.isNaN(due.getTime())) throw httpError('dueTime must be a valid date', 400);
+  }
+
+  const checkout = await Checkout.create({
+    booking: booking._id,
+    resource: resource._id,
+    createdBy: booking.createdBy,
+    checkedOutBy: approverId,
+    dueTime: due,
+    condition: { atCheckout: conditionAtCheckout },
+    notes,
+  });
+
+  await Resource.findByIdAndUpdate(resource._id, { status: 'CHECKED_OUT' });
+
+  booking.status = 'COMPLETED';
   booking.approvedBy = approverId;
   await booking.save();
-  return booking;
+
+  await notify(booking.createdBy, {
+    title: 'Equipment request approved',
+    message: `Your request for "${resource.name}" has been approved and checked out. Please return it by ${due.toDateString()}.`,
+    type: 'EQUIPMENT_BOOKING_APPROVED',
+    entityType: 'Checkout',
+    entityId: checkout._id,
+  });
+
+  return { booking, checkout };
 }
 
 /**
@@ -208,49 +247,7 @@ async function getMyBookings(userId) {
   return bookings.filter((b) => b.resource && b.resource.type === 'EQUIPMENT');
 }
 
-/* ── Checkout & check-in (UC-03/UC-04, IT-02/IT-03) ───────────────────────── */
-
-/**
- * Resource Manager confirms physical handover for an approved (CONFIRMED) Booking.
- * Creates the Checkout record, marks the Resource CHECKED_OUT, and marks the
- * Booking COMPLETED.
- */
-async function checkoutEquipment(bookingId, managerId, { dueTime, conditionAtCheckout, notes } = {}) {
-  if (!bookingId) throw httpError('bookingId is required', 400);
-
-  const booking = await getEquipmentBookingOrThrow(bookingId);
-  if (booking.status !== 'CONFIRMED') {
-    throw httpError(`Cannot check out equipment for a booking with status ${booking.status}`, 400);
-  }
-
-  const resource = booking.resource;
-  if (resource.status === 'RETIRED') {
-    throw httpError('This item is retired and cannot be checked out', 400);
-  }
-
-  let due = booking.endTime;
-  if (dueTime) {
-    due = new Date(dueTime);
-    if (Number.isNaN(due.getTime())) throw httpError('dueTime must be a valid date', 400);
-  }
-
-  const checkout = await Checkout.create({
-    booking: booking._id,
-    resource: resource._id,
-    createdBy: booking.createdBy,
-    checkedOutBy: managerId,
-    dueTime: due,
-    condition: { atCheckout: conditionAtCheckout },
-    notes,
-  });
-
-  await Resource.findByIdAndUpdate(resource._id, { status: 'CHECKED_OUT' });
-
-  booking.status = 'COMPLETED';
-  await booking.save();
-
-  return checkout;
-}
+/* ── Check-in (UC-04, IT-03) ──────────────────────────────────────────────── */
 
 async function getCheckoutOrThrow(checkoutId) {
   const checkout = await Checkout.findById(checkoutId);
@@ -307,6 +304,107 @@ async function getOverdueCheckouts() {
     .lean();
 }
 
+/**
+ * The logged-in user's currently checked-out equipment (their "My Equipment"
+ * view), including anything they've marked as returned pending confirmation.
+ */
+async function getUserCheckouts(userId) {
+  const checkouts = await Checkout.find({
+    createdBy: userId,
+    status: { $in: [...ACTIVE_CHECKOUT_STATUSES, 'RETURN_PENDING'] },
+  })
+    .populate('resource', 'name location')
+    .sort({ dueTime: 1 })
+    .lean();
+
+  return checkouts.map((c) => ({
+    checkoutId: c._id,
+    resource: c.resource,
+    checkoutTime: c.checkoutTime,
+    dueTime: c.dueTime,
+    status: c.status,
+    isOverdue: c.status !== 'RETURNED' && new Date() > c.dueTime,
+  }));
+}
+
+/**
+ * Borrower marks a checked-out item as returned. Doesn't free up the item
+ * yet — the manager must confirm (via the existing checkinEquipment flow)
+ * before it becomes AVAILABLE again, in case it wasn't actually brought back.
+ */
+async function requestReturn(checkoutId, userId) {
+  const checkout = await Checkout.findOne({ _id: checkoutId, createdBy: userId });
+  if (!checkout) throw httpError('Checkout not found', 404);
+  if (!ACTIVE_CHECKOUT_STATUSES.includes(checkout.status)) {
+    throw httpError(`Cannot request a return for a checkout with status ${checkout.status}`, 400);
+  }
+
+  checkout.status = 'RETURN_PENDING';
+  checkout.returnRequestedAt = new Date();
+  await checkout.save();
+
+  const [resource, borrower] = await Promise.all([
+    Resource.findById(checkout.resource).select('name managedBy'),
+    User.findById(userId).select('fullName'),
+  ]);
+
+  await notifyResourceManagerOrRole(resource, ['EQUIPMENT_MANAGER'], {
+    title: 'Equipment marked as returned',
+    message: `${borrower?.fullName ?? 'A user'} marked "${resource?.name ?? 'an item'}" as returned — pending your confirmation.`,
+    type: 'EQUIPMENT_RETURN_PENDING',
+    entityType: 'Checkout',
+    entityId: checkout._id,
+  });
+
+  return checkout;
+}
+
+/**
+ * Resource Manager/Admin view of all return requests awaiting confirmation.
+ */
+async function getPendingReturns() {
+  const checkouts = await Checkout.find({ status: 'RETURN_PENDING' })
+    .populate('resource', 'name location')
+    .populate('createdBy', 'fullName email')
+    .sort({ returnRequestedAt: 1 })
+    .lean();
+
+  return checkouts.map((c) => ({
+    checkoutId: c._id,
+    resource: c.resource ? { _id: c.resource._id, name: c.resource.name, location: c.resource.location } : null,
+    createdBy: c.createdBy ? { _id: c.createdBy._id, fullName: c.createdBy.fullName, email: c.createdBy.email } : null,
+    dueTime: c.dueTime,
+    returnRequestedAt: c.returnRequestedAt,
+  }));
+}
+
+/**
+ * Resource Manager/Admin: rejects a return request (the item wasn't
+ * actually returned), putting the checkout back into ACTIVE/OVERDUE.
+ */
+async function denyReturnRequest(checkoutId, managerId, reason) {
+  if (!reason) throw httpError('reason is required', 400);
+
+  const checkout = await Checkout.findById(checkoutId).populate('resource', 'name');
+  if (!checkout) throw httpError('Checkout not found', 404);
+  if (checkout.status !== 'RETURN_PENDING') {
+    throw httpError(`Cannot deny a checkout with status ${checkout.status}`, 400);
+  }
+
+  checkout.status = checkout.dueTime < new Date() ? 'OVERDUE' : 'ACTIVE';
+  await checkout.save();
+
+  await notify(checkout.createdBy, {
+    title: 'Return request denied',
+    message: `Your return of "${checkout.resource?.name ?? 'an item'}" was not confirmed: ${reason}`,
+    type: 'EQUIPMENT_RETURN_DENIED',
+    entityType: 'Checkout',
+    entityId: checkout._id,
+  });
+
+  return checkout;
+}
+
 /* ── Automated reminders (IT-03, IT-04) ──────────────────────────────────── */
 
 /** Notifies a borrower that their active checkout is due back tomorrow. */
@@ -354,7 +452,7 @@ async function processEquipmentReminders() {
     restrictedUsers.add(checkout.createdBy.toString());
     await notify(checkout.createdBy, {
       title: 'Equipment overdue',
-      message: `"${checkout.resource?.name ?? 'Your checked-out item'}" is overdue. Please return it as soon as possible.`,
+      message: `"${checkout.resource?.name ?? 'Your checked-out item'}" is overdue. Please return it as soon as possible — you may be blocked or refused access to the equipment if it is not returned on time.`,
       type: 'EQUIPMENT_OVERDUE',
       entityType: 'Checkout',
       entityId: checkout._id,
@@ -498,6 +596,107 @@ async function getUsageReport(from, to) {
   return { from: start, to: end, equipment };
 }
 
+/* ── Equipment-specific user access management ────────────────────────────── */
+
+/** Roles that actually check out equipment — "users with equipment access" (mirrors the nav config). */
+const EQUIPMENT_BORROWER_ROLES = ['STUDENT', 'FACULTY', 'STAFF', 'LAB_MANAGER', 'BUS_MANAGER'];
+
+/**
+ * Resource Manager/Admin: lists borrower-role users with their equipment
+ * access status and current checkout counts, for the equipment user
+ * management page. Supports optional search (name/email) and status filter.
+ */
+async function getEquipmentUsers({ search, status } = {}) {
+  const query = { role: { $in: EQUIPMENT_BORROWER_ROLES } };
+
+  if (search) {
+    query.$or = [
+      { fullName: { $regex: search, $options: 'i' } },
+      { email: { $regex: search, $options: 'i' } },
+    ];
+  }
+
+  const normalizedStatus = (status || '').toUpperCase();
+  if (['ACTIVE', 'BLOCKED'].includes(normalizedStatus)) {
+    query.equipmentAccess = normalizedStatus;
+  }
+
+  const users = await User.find(query).sort({ fullName: 1 }).lean();
+
+  const counts = await Promise.all(
+    users.map((u) =>
+      Promise.all([
+        Checkout.countDocuments({ createdBy: u._id, status: { $in: ACTIVE_CHECKOUT_STATUSES } }),
+        Checkout.countDocuments({ createdBy: u._id, status: 'OVERDUE' }),
+      ])
+    )
+  );
+
+  return users.map((u, i) => ({
+    ...u,
+    activeCheckouts: counts[i][0],
+    overdueCheckouts: counts[i][1],
+  }));
+}
+
+/**
+ * Resource Manager/Admin: blocks a user's equipment access specifically
+ * (not their whole account), with a required reason. Notifies the user and
+ * broadcasts to every ADMIN.
+ */
+async function blockEquipmentAccess(userId, reason) {
+  if (!reason) throw httpError('reason is required', 400);
+
+  const user = await User.findOne({ _id: userId, role: { $in: EQUIPMENT_BORROWER_ROLES } });
+  if (!user) throw httpError('User not found', 404);
+  if (user.equipmentAccess === 'BLOCKED') throw httpError('This user is already blocked from equipment access', 409);
+
+  user.equipmentAccess = 'BLOCKED';
+  user.equipmentAccessBlockReason = reason;
+  await user.save();
+
+  await notify(user._id, {
+    title: 'Equipment access blocked',
+    message: `You have been blocked from equipment access. Reason: ${reason}`,
+    type: 'EQUIPMENT_ACCESS_BLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  await notifyRoles(['ADMIN'], {
+    title: 'User blocked from equipment access',
+    message: `${user.fullName} (${user.email}) has been blocked from equipment access by an equipment manager. Reason: ${reason}`,
+    type: 'EQUIPMENT_ACCESS_BLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  return user;
+}
+
+/**
+ * Resource Manager/Admin: restores a user's equipment access.
+ */
+async function unblockEquipmentAccess(userId) {
+  const user = await User.findOne({ _id: userId, role: { $in: EQUIPMENT_BORROWER_ROLES } });
+  if (!user) throw httpError('User not found', 404);
+  if (user.equipmentAccess !== 'BLOCKED') throw httpError('This user is not blocked from equipment access', 409);
+
+  user.equipmentAccess = 'ACTIVE';
+  user.equipmentAccessBlockReason = undefined;
+  await user.save();
+
+  await notify(user._id, {
+    title: 'Equipment access restored',
+    message: 'Your equipment access has been restored.',
+    type: 'EQUIPMENT_ACCESS_UNBLOCKED',
+    entityType: 'User',
+    entityId: user._id,
+  });
+
+  return user;
+}
+
 module.exports = {
   listEquipment,
   getEquipmentDetail,
@@ -506,12 +705,18 @@ module.exports = {
   approveBooking,
   rejectBooking,
   getMyBookings,
-  checkoutEquipment,
   checkinEquipment,
   getOverdueCheckouts,
+  getUserCheckouts,
+  requestReturn,
+  getPendingReturns,
+  denyReturnRequest,
   processEquipmentReminders,
   logMaintenance,
   completeMaintenance,
   getMaintenanceHistory,
   getUsageReport,
+  getEquipmentUsers,
+  blockEquipmentAccess,
+  unblockEquipmentAccess,
 };

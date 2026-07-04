@@ -8,7 +8,7 @@ import { getPendingApprovals, type PendingApproval } from '@/api/manager';
 import { Badge, Button, Input, Modal, Spinner, ErrorState, EmptyState, Table, type Column } from '@/components/ui';
 import { ApiError } from '@/types/api';
 import { POLL_INTERVAL_MS } from '@/lib/queryClient';
-import { formatDate } from '@/utils/date';
+import { formatDate, toDateInputValue } from '@/utils/date';
 import { toast } from '@/store/toast';
 import { useAuthStore } from '@/store/auth';
 
@@ -65,11 +65,76 @@ function RejectModal({ isOpen, onClose, onSubmit, isSubmitting }: RejectModalPro
   );
 }
 
+function defaultDueDate(): string {
+  const date = new Date();
+  date.setDate(date.getDate() + 14);
+  return toDateInputValue(date);
+}
+
+const approveFormSchema = z.object({
+  dueDate: z.string().min(1, 'A due date is required'),
+});
+
+type ApproveFormValues = z.infer<typeof approveFormSchema>;
+
+interface ApproveModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSubmit: (dueDate: string) => void;
+  isSubmitting: boolean;
+}
+
+function ApproveModal({ isOpen, onClose, onSubmit, isSubmitting }: ApproveModalProps) {
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<ApproveFormValues>({ resolver: zodResolver(approveFormSchema) });
+
+  useEffect(() => {
+    if (isOpen) reset({ dueDate: defaultDueDate() });
+  }, [isOpen, reset]);
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Approve Request"
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            onClick={handleSubmit((values) => onSubmit(values.dueDate))}
+            isLoading={isSubmitting}
+          >
+            Approve &amp; Check Out
+          </Button>
+        </>
+      }
+    >
+      <form className="flex flex-col gap-4">
+        <Input
+          type="date"
+          label="Return by (due date)"
+          min={toDateInputValue(new Date())}
+          error={errors.dueDate?.message}
+          {...register('dueDate')}
+        />
+      </form>
+    </Modal>
+  );
+}
+
 export function LibraryApprovalsPage() {
   const queryClient = useQueryClient();
   const hasRole = useAuthStore((state) => state.hasRole);
   const canAct = hasRole('LIBRARIAN');
   const [rejectTarget, setRejectTarget] = useState<PendingApproval | null>(null);
+  const [approveTarget, setApproveTarget] = useState<PendingApproval | null>(null);
 
   const query = useQuery({
     queryKey: ['manager', 'approvals', 'pending'],
@@ -85,10 +150,11 @@ export function LibraryApprovalsPage() {
   };
 
   const approveMutation = useMutation({
-    mutationFn: approveBorrowRequest,
+    mutationFn: ({ id, dueDate }: { id: string; dueDate: string }) => approveBorrowRequest(id, dueDate),
     onSuccess: () => {
       toast.success('Request approved — the book has been checked out to the requester.');
       invalidateAll();
+      setApproveTarget(null);
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Unable to approve this request.'),
   });
@@ -121,8 +187,8 @@ export function LibraryApprovalsPage() {
               <div className="flex gap-2">
                 <Button
                   size="sm"
-                  onClick={() => approveMutation.mutate(b._id)}
-                  isLoading={approveMutation.isPending && approveMutation.variables === b._id}
+                  onClick={() => setApproveTarget(b)}
+                  isLoading={approveMutation.isPending && approveMutation.variables?.id === b._id}
                 >
                   Approve
                 </Button>
@@ -163,14 +229,24 @@ export function LibraryApprovalsPage() {
       )}
 
       {canAct && (
-        <RejectModal
-          isOpen={!!rejectTarget}
-          onClose={() => setRejectTarget(null)}
-          onSubmit={(reason) => {
-            if (rejectTarget) rejectMutation.mutate({ id: rejectTarget._id, reason });
-          }}
-          isSubmitting={rejectMutation.isPending}
-        />
+        <>
+          <RejectModal
+            isOpen={!!rejectTarget}
+            onClose={() => setRejectTarget(null)}
+            onSubmit={(reason) => {
+              if (rejectTarget) rejectMutation.mutate({ id: rejectTarget._id, reason });
+            }}
+            isSubmitting={rejectMutation.isPending}
+          />
+          <ApproveModal
+            isOpen={!!approveTarget}
+            onClose={() => setApproveTarget(null)}
+            onSubmit={(dueDate) => {
+              if (approveTarget) approveMutation.mutate({ id: approveTarget._id, dueDate });
+            }}
+            isSubmitting={approveMutation.isPending}
+          />
+        </>
       )}
     </div>
   );

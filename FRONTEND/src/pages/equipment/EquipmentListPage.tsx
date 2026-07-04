@@ -28,8 +28,11 @@ export function EquipmentListPage() {
               <Link to="/equipment/approvals">
                 <Button variant="secondary">Approvals</Button>
               </Link>
-              <Link to="/equipment/checkout">
-                <Button variant="secondary">Checkout / Check-in</Button>
+              <Link to="/equipment/returns">
+                <Button variant="secondary">Return Requests</Button>
+              </Link>
+              <Link to="/equipment/users">
+                <Button variant="secondary">Equipment Users</Button>
               </Link>
               <Link to="/equipment/reports/usage">
                 <Button variant="secondary">Usage Report</Button>

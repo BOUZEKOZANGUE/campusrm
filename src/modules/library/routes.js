@@ -17,6 +17,14 @@ const {
   returnBookController,
   getMyBooks,
   getCirculationStats,
+  getLibrarySummary,
+  getOverdueLoansController,
+  requestReturnController,
+  getPendingReturnsController,
+  denyReturnController,
+  getLibraryUsersController,
+  blockLibraryAccessController,
+  unblockLibraryAccessController,
 } = require('./controller');
 
 const { authenticate, authorize } = require('../shared');
@@ -45,8 +53,22 @@ router.put('/return/:transactionId', authenticate, authorize('LIBRARIAN'), retur
 
 /* ── User's borrowed books ────────────────────────────────────────────────────── */
 router.get('/my-books', authenticate, getMyBooks);
+router.post('/my-books/:transactionId/return-request', authenticate, requestReturnController);
+
+/* ── Borrower-marked returns awaiting librarian confirmation ─────────────────── */
+router.get('/returns/pending', authenticate, authorize('LIBRARIAN', 'ADMIN'), getPendingReturnsController);
+router.put('/returns/:transactionId/deny', authenticate, authorize('LIBRARIAN'), denyReturnController);
+
+/* ── Library-specific user access management (librarian, not full account) ──── */
+router.get('/users', authenticate, authorize('LIBRARIAN', 'ADMIN'), getLibraryUsersController);
+router.put('/users/:id/block', authenticate, authorize('LIBRARIAN'), blockLibraryAccessController);
+router.put('/users/:id/unblock', authenticate, authorize('LIBRARIAN'), unblockLibraryAccessController);
 
 /* ── Reporting (view-only — ADMIN keeps read access) ─────────────────────────── */
 router.get('/reports/circulation', authenticate, authorize('LIBRARIAN', 'ADMIN'), getCirculationStats);
+router.get('/reports/summary', authenticate, authorize('LIBRARIAN', 'ADMIN'), getLibrarySummary);
+
+/* ── Dashboard: overdue loans ─────────────────────────────────────────────────── */
+router.get('/loans/overdue', authenticate, authorize('LIBRARIAN', 'ADMIN'), getOverdueLoansController);
 
 module.exports = router;

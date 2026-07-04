@@ -14,12 +14,10 @@ export interface OverdueLoan {
   dueDate: string;
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /library/reports/summary */
 export function getLibrarianStats() {
   return request<LibrarianStats>({ method: 'GET', url: '/library/reports/summary' });
 }
 
-/** TODO: backend endpoint not implemented yet. Intended path: GET /library/loans/overdue */
 export function getOverdueLoans() {
   return request<OverdueLoan[]>({ method: 'GET', url: '/library/loans/overdue' });
 }
